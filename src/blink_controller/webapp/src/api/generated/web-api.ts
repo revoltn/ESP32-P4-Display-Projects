@@ -62,7 +62,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask Blink for a fresh snapshot (wakes the camera). 503 while no Blink client is configured */
+        /** Ask Blink for a fresh snapshot (wakes the camera; family and admin). 503 while no Blink client is configured */
         post: operations["camera_refresh_api_v1_cameras__camera_id__still_refresh_post"];
         delete?: never;
         options?: never;
@@ -111,7 +111,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What an export of a range would hold: the files with sizes and hashes, totals, the cap (admin) */
+        /** What an export of a range would hold: the files with sizes and hashes, totals, the cap (family and admin) */
         get: operations["export_plan_api_v1_export_plan_get"];
         put?: never;
         post?: never;
@@ -128,7 +128,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The export as one ZIP, streamed (stored, ZIP64, no temporary file). Same query as /export/plan (admin) */
+        /** The export as one ZIP, streamed (stored, ZIP64, no temporary file). Same query as /export/plan (family and admin) */
         get: operations["export_zip_api_v1_export_zip_get"];
         put?: never;
         post?: never;
@@ -147,7 +147,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The web app reports a folder export (written by the browser) for the hub's log (admin) */
+        /** The web app reports a folder export (written by the browser) for the hub's log (family and admin) */
         post: operations["export_log_api_v1_export_log_post"];
         delete?: never;
         options?: never;
@@ -187,7 +187,7 @@ export interface paths {
         delete: operations["event_delete_api_v1_events__event_id__delete"];
         options?: never;
         head?: never;
-        /** Pin or unpin (admin); mark reviewed or not (any role) */
+        /** Pin or unpin (family and admin); mark reviewed or not (any role) */
         patch: operations["event_patch_api_v1_events__event_id__patch"];
         trace?: never;
     };
@@ -276,6 +276,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The audit log, newest first: sign-ins, role changes and every change made through this API (admin) */
+        get: operations["audit_list_api_v1_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alerts": {
         parameters: {
             query?: never;
@@ -319,7 +336,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Hold alerts back for a while: all, one camera or one rule (any role) */
+        /** Hold alerts back for a while: all, one camera or one rule (family and admin) */
         post: operations["alerts_snooze_api_v1_alerts_snooze_post"];
         delete?: never;
         options?: never;
@@ -337,7 +354,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** End a snooze early (any role) */
+        /** End a snooze early (family and admin) */
         delete: operations["alerts_unsnooze_api_v1_alerts_snooze__scope__delete"];
         options?: never;
         head?: never;
@@ -743,6 +760,75 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AuditPage */
+        AuditPage: {
+            /** Rows */
+            rows: components["schemas"]["AuditRow"][];
+            /**
+             * Next
+             * @description Pass as before= for the next (older) page; null at the end.
+             */
+            next: number | null;
+            /**
+             * Users
+             * @description Every user in the log, for the filter.
+             */
+            users: string[];
+            /**
+             * Actions
+             * @description Every action in the log, for the filter.
+             */
+            actions: string[];
+            /**
+             * Keep Days
+             * @description Rows older than this are pruned by the retention sweep.
+             */
+            keep_days: number;
+        };
+        /** AuditRow */
+        AuditRow: {
+            /** Id */
+            id: number;
+            /**
+             * Ts
+             * @description Epoch seconds.
+             */
+            ts: number;
+            /**
+             * User
+             * @description The sign-in name as the proxy sent it; break-glass for the local admin.
+             */
+            user: string;
+            /**
+             * Name
+             * @description That person's display name from system.people, when listed.
+             */
+            name: string | null;
+            /** Role */
+            role: string | null;
+            /**
+             * Ip
+             * @description The client as the trusted proxy reported it (X-Forwarded-For), else the peer. Never used for trust.
+             */
+            ip: string | null;
+            /**
+             * Action
+             * @description sign_in, role_changed, or the route's action, e.g. event_delete, config_patch, talk_start.
+             */
+            action: string;
+            /**
+             * Target
+             * @description What it was done to: an event, camera, display, secret name, live session, ...
+             */
+            target: string | null;
+            /**
+             * Detail
+             * @description method, path, status, needs (the role the route asks for), refused, and the route's own fields. Never a secret value.
+             */
+            detail: {
+                [key: string]: unknown;
+            };
+        };
         /** DeviceCmd */
         DeviceCmd: {
             /**
@@ -755,7 +841,7 @@ export interface components {
         EventPatch: {
             /**
              * Pinned
-             * @description Admin only. A pinned event is never deleted by retention.
+             * @description Family and admin. A pinned event is never deleted by retention.
              */
             pinned?: boolean | null;
             /**
@@ -901,9 +987,14 @@ export interface components {
              * Role
              * @enum {string}
              */
-            role: "admin" | "viewer";
+            role: "admin" | "family" | "viewer";
             /** Break Glass */
             break_glass: boolean;
+            /**
+             * Person
+             * @description The system.people id when the sign-in name is listed there; name is then that person's display name.
+             */
+            person?: string | null;
             /** Timezone */
             timezone: string;
             /** Public Url */
@@ -1724,6 +1815,47 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    audit_list_api_v1_audit_get: {
+        parameters: {
+            query?: {
+                /** @description Only this sign-in name. */
+                user?: string | null;
+                /** @description Only these actions, comma-separated (e.g. sign_in,config_patch). */
+                action?: string | null;
+                /** @description From, inclusive: epoch seconds or ISO 8601. */
+                from?: string | null;
+                /** @description To, exclusive. */
+                to?: string | null;
+                /** @description next from the previous page. */
+                before?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

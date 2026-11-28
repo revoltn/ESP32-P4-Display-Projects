@@ -598,14 +598,19 @@ class LiveManager:
         if tasks:
             await asyncio.wait(tasks, timeout=10)
 
-    def end(self, sid: str) -> None:
-        """A viewer said stop (DELETE): no linger. The session ends as soon as nobody else watches."""
+    def end(self, sid: str, who: str | None = None) -> None:
+        """A viewer said stop (DELETE): no linger. The session ends as soon as nobody else watches.
+
+        ``who`` (the web caller) is not "somebody else": their own picture socket may still be open. A
+        stop from one person never cuts off another person (or a display) who is watching.
+        """
         session = self.sessions.get(sid)
         if session is None:
             return
         session.linger_s = 0.0
         session.hold_until = 0.0
-        if len(session.viewers) <= 1:
+        others = [v for v in session.viewers.values() if who is not None and v.who != who]
+        if len(session.viewers) <= 1 and not others:
             session.request_stop("stopped")
 
 

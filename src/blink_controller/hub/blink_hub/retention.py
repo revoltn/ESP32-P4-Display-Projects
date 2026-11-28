@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import messages
+from . import audit, messages
 from .config import ConfigStore
 from .db import Database
 from .events import EventBus, EventStore
@@ -164,6 +164,7 @@ class RetentionService:
             self.db.execute("DELETE FROM stills WHERE id=?", (still["id"],))
             self._prune_empty(path.parent)
         self.db.execute("DELETE FROM events WHERE kind='system' AND ts < ?", (now - SYSTEM_EVENT_DAYS * 86400,))
+        audit.prune(self.db, now)  # audit rows: audit.KEEP_DAYS (180)
         report["stale_parts"] = self.ingest.sweep_incoming()
         report["cache_files"] = self.media.sweep_cache()
         report["library_bytes"] = self.library_bytes()

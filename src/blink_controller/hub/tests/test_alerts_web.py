@@ -132,9 +132,13 @@ async def test_alert_state_shows_targets_snoozes_detector_and_the_cap(make_runni
 # ---- snooze ---------------------------------------------------------------------------------------------------
 
 
-async def test_snooze_routes_validate_scope_and_time_and_any_role_may_use_them(make_running, card):
+async def test_snooze_routes_validate_scope_and_time_and_family_or_admin_may_use_them(make_running, card):
     running = await filled(make_running, card, rules=(ALL_PEOPLE,))
-    async with running.web_client(role="viewer", user="kim") as web:
+    async with running.web_client(role="viewer", user="vic") as viewer:  # kents_plan_v02 2.2: snooze is family and admin
+        got = await viewer.post("/api/v1/alerts/snooze", json={"scope": "all", "minutes": 30})
+        assert (got.status_code, got.json()["error"]) == (403, "family_required")
+        assert (await viewer.delete("/api/v1/alerts/snooze/all")).status_code == 403
+    async with running.web_client(role="family", user="kim") as web:
         made = await web.post("/api/v1/alerts/snooze", json={"scope": "all", "minutes": 30})
         assert made.status_code == 200
         (snooze,) = made.json()["snoozes"]
@@ -160,7 +164,7 @@ async def test_a_snooze_set_on_the_web_holds_back_the_next_alert(make_running, c
     running.hub.config.patch({"system": {"cameras": [{"id": "doorbell", "name": "Doorbell"}], "alerts": {"max_age_s": 10_000_000},
                                          "alert_rules": [ALL_PEOPLE]}}, if_match=None, actor="test")
     running.trust_proxy()
-    async with running.web_client(role="viewer") as web:
+    async with running.web_client(role="family") as web:
         assert (await web.post("/api/v1/alerts/snooze", json={"scope": "camera:doorbell", "minutes": 10})).status_code == 200
     await running.upload(card, "08-00-00_Doorbell_001")
     await running.hub.pipeline.drain(60)

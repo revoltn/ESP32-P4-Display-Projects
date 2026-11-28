@@ -50,6 +50,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const devicePort = Number(process.env.E2E_DEVICE_PORT ?? 18780);
   const viewerProxyPort = webPort + 10;
   const adminProxyPort = webPort + 11;
+  const familyProxyPort = webPort + 12;
   const deviceId = 'display-1';
   const deviceKey = `e2e-${Math.random().toString(36).slice(2, 12)}`;
 
@@ -81,7 +82,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   if (!hub.pid) throw new Error('could not start the hub');
   hub.unref();
 
-  const s: E2EState = { runDir, cardDir, shotsDir, webPort, devicePort, viewerProxyPort, adminProxyPort, deviceId, deviceKey, hubPid: hub.pid, manifest };
+  const s: E2EState = { runDir, cardDir, shotsDir, webPort, devicePort, viewerProxyPort, adminProxyPort, familyProxyPort, deviceId, deviceKey, hubPid: hub.pid, manifest };
   writeFileSync(STATE_FILE, JSON.stringify(s, null, 2));
   await waitHealthy(`http://127.0.0.1:${webPort}/healthz`, 90_000);
 
@@ -89,6 +90,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const proxies = [
     await startProxy(viewerProxyPort, webPort, IDENTITY.viewer),
     await startProxy(adminProxyPort, webPort, IDENTITY.admin),
+    await startProxy(familyProxyPort, webPort, IDENTITY.family),
   ];
 
   runSimulator(s);

@@ -19,6 +19,7 @@ export interface E2EState {
   devicePort: number;
   viewerProxyPort: number;
   adminProxyPort: number;
+  familyProxyPort: number;
   deviceId: string;
   deviceKey: string;
   hubPid: number;
@@ -81,12 +82,30 @@ export function addClipToCard(cardDir: string, camera = 'Front', variant?: numbe
 export const IDENTITY = {
   viewer: { 'Remote-User': 'kim', 'Remote-Name': 'Kim', 'Remote-Role': 'viewer' },
   admin: { 'Remote-User': 'alex', 'Remote-Name': 'Alex', 'Remote-Role': 'admin' },
+  family: { 'Remote-User': 'fay', 'Remote-Name': 'Fay', 'Remote-Role': 'family' },
 } as const;
 
 /** The stand-in proxy for a role (e2e/proxy.ts); the hub trusts it as 127.0.0.1. */
 export function proxyUrl(role: keyof typeof IDENTITY): string {
   const s = state();
-  return `http://127.0.0.1:${role === 'viewer' ? s.viewerProxyPort : s.adminProxyPort}`;
+  return `http://127.0.0.1:${role === 'viewer' ? s.viewerProxyPort : role === 'family' ? s.familyProxyPort : s.adminProxyPort}`;
+}
+
+/**
+ * Report everything that goes wrong in a page into pageErrors, which each spec checks stays empty: script
+ * errors, console errors, and every Content-Security-Policy violation (the hub's policy, websec.py), which a
+ * `securitypolicyviolation` listener in the page turns into a console error even where the browser would only warn.
+ */
+export async function watch(page: Page, label: string): Promise<void> {
+  page.on('pageerror', (err) => pageErrors.push(`${label}: ${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && !/Failed to load resource/.test(msg.text())) pageErrors.push(`${label}: console: ${msg.text()}`);
+  });
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      console.error(`CSP violation: ${e.violatedDirective} blocked ${e.blockedURI || '(inline)'} at ${e.sourceFile || '?'}:${e.lineNumber}`);
+    });
+  });
 }
 
 /**
@@ -97,10 +116,7 @@ export function proxyUrl(role: keyof typeof IDENTITY): string {
 export async function openAs(browser: Browser, role: keyof typeof IDENTITY, path: string, options: BrowserContextOptions = {}): Promise<Page> {
   const ctx = await browser.newContext({ ...options, baseURL: proxyUrl(role) });
   const page = await ctx.newPage();
-  page.on('pageerror', (err) => pageErrors.push(`${path}: ${err.message}`));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error' && !/Failed to load resource/.test(msg.text())) pageErrors.push(`${path}: console: ${msg.text()}`);
-  });
+  await watch(page, path);
   await page.goto(path);
   return page;
 }

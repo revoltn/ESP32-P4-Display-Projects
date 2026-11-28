@@ -82,13 +82,13 @@ async def test_roles_map_in_fixed_order_admin_first(running):
 
 async def test_role_names_and_per_user_roles_come_from_the_config(running):
     running.hub.config.patch(
-        {"webapp": {"trusted_proxies": [f"{PROXY}/32"], "roles": {"admin": ["blink-admins"], "viewer": "family"},
+        {"webapp": {"trusted_proxies": [f"{PROXY}/32"], "roles": {"admin": ["blink-admins"], "viewer": "guests"},
                     "users": {"sam@example.org": "viewer", "Kim": "admin"}}},
         if_match=None, actor="test",
     )
     async with running.web_client(role="blink-admins", user="pat") as web:
         assert (await web.get("/api/v1/me")).json()["role"] == "admin"
-    async with running.web_client(role="family", user="pat") as web:
+    async with running.web_client(role="guests", user="pat") as web:
         assert (await web.get("/api/v1/me")).json()["role"] == "viewer"
     async with running.web_client(role="admin", user="pat") as web:  # "admin" no longer means anything
         assert (await web.get("/api/v1/me")).status_code == 403

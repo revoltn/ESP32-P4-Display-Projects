@@ -13,6 +13,7 @@ from typing import Any
 
 from . import ffmpeg, messages, mounts, sm2
 from .alerts import AlertService
+from .audit import AuditLog
 from .blink import BlinkClient, BlinkUnavailable, NotConfiguredBlink
 from .config import ConfigSnapshot, ConfigStore, Rejection, SecretsStore
 from .db import Database
@@ -46,6 +47,7 @@ class Hub:
             settings.config_dir, default_timezone=settings.default_timezone, history_keep=settings.config_history_keep
         )
         self.events = EventStore(self.db, self.bus)
+        self.audit = AuditLog(self.db, zone=lambda: self.config.doc.system.timezone)
         self.media = MediaService(settings, self.db)
         if blink is None and settings.blink_enabled:
             from .blink_cloud import CloudBlink
@@ -112,6 +114,7 @@ class Hub:
                 raise RuntimeError(f"the {label} folder {folder} is not writable by this user")
 
         self.db.open()
+        self.audit.open()
         self.secrets.load()
         self.bus.bind(asyncio.get_running_loop())
         self.config.on_change.append(self._config_changed)

@@ -11,6 +11,7 @@ import { ConfigEditor } from './pages/settings/ConfigEditor';
 import { Displays } from './pages/settings/Displays';
 import { History } from './pages/settings/History';
 import { Alerts } from './pages/settings/Alerts';
+import { People } from './pages/settings/People';
 import { Secrets } from './pages/settings/Secrets';
 import { Settings } from './pages/settings/Settings';
 import { System } from './pages/System';
@@ -61,6 +62,7 @@ export function AppRoutes() {
           <Route path="config" element={<ConfigEditor />} />
           <Route path="alerts" element={<Alerts />} />
           <Route path="displays" element={<Displays />} />
+          <Route path="people" element={<People />} />
           <Route path="secrets" element={<Secrets />} />
           <Route path="history" element={<History />} />
         </Route>

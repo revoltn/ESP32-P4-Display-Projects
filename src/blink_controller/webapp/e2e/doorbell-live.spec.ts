@@ -6,7 +6,7 @@
 // Screenshots 32 to 36.
 
 import { expect, test, type Browser, type Page, type WebSocketRoute } from '@playwright/test';
-import { IDENTITY, pageErrors, proxyUrl, shot } from './hub';
+import { IDENTITY, pageErrors, proxyUrl, shot, watch } from './hub';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -22,10 +22,7 @@ const SID = 'lv_e2e_door';
 async function openViewer(browser: Browser, path: string): Promise<{ page: Page; hub: () => WebSocketRoute; posts: string[] }> {
   const ctx = await browser.newContext({ baseURL: proxyUrl('viewer'), viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
-  page.on('pageerror', (err) => pageErrors.push(`${path}: ${err.message}`));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error' && !/Failed to load resource/.test(msg.text())) pageErrors.push(`${path}: console: ${msg.text()}`);
-  });
+  await watch(page, path); // script errors, console errors and CSP violations
   let route: WebSocketRoute | null = null;
   await page.routeWebSocket(/\/api\/v1\/ws$/, (ws) => {
     const server = ws.connectToServer();

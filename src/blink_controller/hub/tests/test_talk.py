@@ -16,6 +16,7 @@ import subprocess
 import time
 from array import array
 
+import httpx
 import pytest
 import pytest_asyncio
 from websockets.asyncio.client import connect
@@ -27,7 +28,15 @@ from blink_hub.hub import Hub
 from blink_hub.server import HubServers
 
 from conftest import make_settings
-from test_live import CAMERAS, PAGE, FakeLiveBlink, FakeUpstream, recv_until, transport_stream, web_client  # noqa: F401
+from test_live import CAMERAS, FakeLiveBlink, FakeUpstream, recv_until, transport_stream  # noqa: F401
+
+# Talking to a camera needs the family role (kents_plan_v02 2.2; access.py): these pages sign in as family.
+PAGE = {"Remote-User": "kim", "Remote-Role": "family"}
+VIEWER_PAGE = {"Remote-User": "vic", "Remote-Role": "viewer"}
+
+
+def web_client(servers: HubServers, headers: dict[str, str] | None = None) -> httpx.AsyncClient:
+    return httpx.AsyncClient(base_url=f"http://127.0.0.1:{servers.web_port}", headers=headers or PAGE, timeout=20)
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg on PATH")
 
@@ -628,3 +637,28 @@ async def test_an_admin_tries_a_loudness_per_unmute_and_a_saved_camera_value_app
     # Unmute 'loud' = the camera's 18: restart; after it 18. Config 9: restart at the unmute; after it 9.
     # Unmute 12: restart; after it 12.
     assert spawns.makeups() == ["7.94", "15.85", "15.85", "7.94", "7.94", "2.82", "2.82", "3.98", "3.98"]
+
+
+async def test_a_viewer_watches_but_may_not_talk_and_each_talk_is_audited(hub_talk):
+    """kents_plan_v02 2.2: talking through a camera acts on the house, so it needs the family role."""
+    from websockets.exceptions import InvalidStatus
+
+    servers, _ = hub_talk
+    base = f"ws://127.0.0.1:{servers.web_port}"
+    async with web_client(servers, VIEWER_PAGE) as web:
+        body, _ = await streaming_session(servers, web)
+        assert body["talk"] is False  # the page hides the microphone
+        with pytest.raises(InvalidStatus) as caught:
+            async with connect(base + body["talk_ws"], additional_headers=VIEWER_PAGE, proxy=None):
+                pass
+        assert caught.value.response.status_code == 403
+    async with web_client(servers) as web:
+        body, _ = await streaming_session(servers, web)
+        assert body["talk"] is True
+        async with connect(base + body["ts_ws"], additional_headers=PAGE, proxy=None), \
+                connect(base + body["talk_ws"], additional_headers=PAGE, proxy=None) as mic:
+            await talk_state(mic, "muted")
+    rows = servers.hub.audit.list(action="talk_start")
+    assert [(r["user"], r["detail"]["status"], r["detail"].get("refused")) for r in reversed(rows)] == [
+        ("vic", 403, "family_required"), ("kim", 101, None)]
+    assert all(r["detail"]["camera"] == "front" for r in rows if r["user"] == "kim")

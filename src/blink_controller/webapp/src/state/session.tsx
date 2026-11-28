@@ -2,11 +2,14 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { ApiError } from '../api/client';
 import { api } from '../api/endpoints';
 import type { Me } from '../api/types';
+import { can, type Ability } from '../lib/roles';
 import { useLive } from './live';
 
 interface SessionValue {
   me: Me;
   isAdmin: boolean;
+  /** What this role may do (lib/roles.ts); the hub enforces it, the app hides the rest. */
+  can: (what: Ability) => boolean;
   /** The hub's zone (system.timezone). Every time on screen uses it. */
   timeZone: string;
   reload: () => void;
@@ -49,6 +52,7 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
   const value: SessionValue = {
     me: load.me,
     isAdmin: load.me.role === 'admin',
+    can: (what) => can(load.me.role, what),
     timeZone: load.me.timezone,
     reload: () => void fetchMe(true),
   };

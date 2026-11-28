@@ -25,8 +25,8 @@ from typing import Any, Iterator
 from . import API_PREFIX, tzrule
 from .db import loads
 
-# Who may export. THE one place to change it: add "family" when that role exists (kents_plan_v02 2.2).
-EXPORT_ROLES = frozenset({"admin"})
+# Who may export. THE one place to change it (kents_plan_v02 2.2 and 3.3: family and admin).
+EXPORT_ROLES = frozenset({"family", "admin"})
 # The web app asks for a confirmation above this size (the cap itself is system.export.max_gb).
 CONFIRM_BYTES = 5 * 1024**3
 CHUNK = 1 << 20

@@ -186,6 +186,26 @@ async def test_a_second_page_joins_the_same_session_without_a_new_blink_request(
         assert (await web.delete(f"/api/v1/live/{first['sid']}")).status_code == 204
 
 
+
+async def test_one_persons_stop_never_cuts_off_another_who_is_watching(hub_live):
+    """Security review 2026-11-28: the sid reaches every page on /ws, so DELETE must not end someone else's view."""
+    servers, _ = hub_live
+    other = {"Remote-User": "vic", "Remote-Role": "viewer"}
+    async with web_client(servers) as web:
+        body = (await web.post("/api/v1/live", json={"camera": "front"})).json()
+        session = servers.hub.live.session(body["sid"])
+        async with connect(f"ws://127.0.0.1:{servers.web_port}{body['ts_ws']}", additional_headers=PAGE, proxy=None):
+            async with asyncio.timeout(10):
+                while not session.viewers:
+                    await asyncio.sleep(0.02)
+            assert (await web.delete(f"/api/v1/live/{body['sid']}", headers=other)).status_code == 204
+            await asyncio.sleep(0.3)
+            assert servers.hub.live.session(body["sid"]) is session and session.alive
+            assert (await web.delete(f"/api/v1/live/{body['sid']}")).status_code == 204  # the watcher's own stop ends it
+            async with asyncio.timeout(10):
+                while session.alive:
+                    await asyncio.sleep(0.05)
+
 # ---- displays -----------------------------------------------------------------------------------
 
 

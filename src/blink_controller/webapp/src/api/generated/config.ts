@@ -665,6 +665,36 @@ export interface components {
              */
             ignore_static: boolean;
         };
+        /**
+         * PersonCfg
+         * @description One person who signs in through the proxy (kents_plan_v02 2.2): a readable way to give a role.
+         *
+         *     Feeds the same role resolution as ``webapp.users``; the higher role wins when both name someone.
+         */
+        PersonCfg: {
+            /**
+             * Id
+             * @description Short id, e.g. 'parent1'. Shown nowhere but the configuration.
+             */
+            id: string;
+            /**
+             * Name
+             * @description Display name, shown in the header and wherever the app says who did something.
+             */
+            name: string;
+            /**
+             * Logins
+             * @description The sign-in names the proxy sends for this person (Remote-User or Remote-Email), matched without regard to case.
+             */
+            logins: string[];
+            /**
+             * Role
+             * @description viewer, family or admin (kents_plan_v02 2.2).
+             * @default viewer
+             * @enum {string}
+             */
+            role: "admin" | "family" | "viewer";
+        };
         /** RetentionCfg */
         RetentionCfg: {
             /**
@@ -700,6 +730,12 @@ export interface components {
              * @default viewer
              */
             viewer: string | string[];
+            /**
+             * Family
+             * @description Role name(s) from the proxy that mean family here (between viewer and admin).
+             * @default family
+             */
+            family: string | string[];
         };
         /** ScheduleCfg */
         ScheduleCfg: {
@@ -928,6 +964,12 @@ export interface components {
              * @default false
              */
             push_events: boolean;
+            /**
+             * People
+             * @description People who sign in through the proxy, with a display name and a role. Optional: webapp.users still works.
+             * @default []
+             */
+            people: components["schemas"]["PersonCfg"][];
         };
         /** WebappCfg */
         WebappCfg: {
@@ -940,7 +982,8 @@ export interface components {
             /**
              * @default {
              *       "admin": "admin",
-             *       "viewer": "viewer"
+             *       "viewer": "viewer",
+             *       "family": "family"
              *     }
              */
             roles: components["schemas"]["RoleNames"];
@@ -950,7 +993,7 @@ export interface components {
              * @default {}
              */
             users: {
-                [key: string]: "admin" | "viewer";
+                [key: string]: "admin" | "family" | "viewer";
             };
             /**
              * Default Role
@@ -965,6 +1008,12 @@ export interface components {
              * @default []
              */
             trusted_proxies: string[];
+            /**
+             * Allowed Origins
+             * @description Extra origins (scheme://host[:port]) whose pages may change things here, for development. The app's own address (public_url, or the address the browser used) is always allowed; nothing else is.
+             * @default []
+             */
+            allowed_origins: string[];
         };
         /** ZoneCfg */
         ZoneCfg: {
@@ -1094,7 +1143,8 @@ export interface components {
              *       "export": {
              *         "max_gb": 50
              *       },
-             *       "push_events": false
+             *       "push_events": false,
+             *       "people": []
              *     }
              */
             system: components["schemas"]["SystemCfg"];
@@ -1110,11 +1160,13 @@ export interface components {
              *       "public_url": "",
              *       "roles": {
              *         "admin": "admin",
+             *         "family": "family",
              *         "viewer": "viewer"
              *       },
              *       "users": {},
              *       "default_role": "none",
-             *       "trusted_proxies": []
+             *       "trusted_proxies": [],
+             *       "allowed_origins": []
              *     }
              */
             webapp: components["schemas"]["WebappCfg"];

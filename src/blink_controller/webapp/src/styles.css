@@ -230,6 +230,10 @@ pre {
   border-color: var(--accent);
   color: var(--accent);
 }
+.role-family {
+  border-color: var(--ok);
+  color: var(--ok);
+}
 
 .main {
   flex: 1;
@@ -1299,6 +1303,67 @@ input[aria-invalid='true'] {
 }
 .secret-list .btn {
   margin-left: auto;
+}
+
+/* Settings, People and System, Activity (kents_plan_v02 2.2 and 2.1) */
+.people-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 16px;
+}
+.people-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--surface-2);
+  overflow-wrap: anywhere;
+}
+.people-actions {
+  display: flex;
+  gap: 6px;
+}
+.role-help li {
+  padding: 1px 0;
+}
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 4px 0 8px;
+  font-size: 0.9rem;
+}
+.table-wrap {
+  overflow-x: auto;
+}
+.activity-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.activity-table th,
+.activity-table td {
+  text-align: left;
+  padding: 4px 8px 4px 0;
+  border-bottom: 1px solid var(--surface-2);
+  vertical-align: top;
+}
+.activity-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+.activity-table .nowrap {
+  white-space: nowrap;
+}
+.activity-table tr.is-refused td {
+  color: var(--warn);
+}
+.snooze-all {
+  border-top: 1px solid var(--surface-2);
+  margin-top: 8px;
+  padding-top: 4px;
 }
 .log li {
   padding: 4px 0;

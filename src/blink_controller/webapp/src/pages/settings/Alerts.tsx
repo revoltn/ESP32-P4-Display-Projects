@@ -725,7 +725,7 @@ function Snooze({ rules }: { rules: AlertRuleCfg[] }) {
   return (
     <section className="card" aria-labelledby="snooze-title" data-testid="snooze">
       <h2 id="snooze-title">Snooze</h2>
-      <p className="muted small">While snoozed, matching alerts are held back (they still appear on the event, marked “snoozed”). Anyone may snooze or end a snooze.</p>
+      <p className="muted small">While snoozed, matching alerts are held back (they still appear on the event, marked “snoozed”). Family members and admins may snooze or end a snooze.</p>
       <NoteView note={note} onClose={() => setNote(null)} />
       <div className="snooze-row">
         <label htmlFor="snooze-scope">Hold back</label>
@@ -755,7 +755,7 @@ function Snooze({ rules }: { rules: AlertRuleCfg[] }) {
         <ul className="plain" data-testid="snoozes">
           {snoozes.map((s) => (
             <li key={s.scope}>
-              <strong>{scopeText(s.scope)}</strong> until {formatTs(s.until, timeZone)}, by {s.by}{' '}
+              <strong>{scopeText(s.scope)}</strong> until {formatTs(s.until, timeZone)}, by {s.by_name ?? s.by}{' '}
               <button type="button" className="btn-link" onClick={() => void clear(s.scope)}>
                 End now
               </button>

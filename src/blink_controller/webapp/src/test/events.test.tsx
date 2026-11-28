@@ -101,7 +101,7 @@ describe('the dashboard', () => {
         blink: 'not_configured',
       })
       .on('POST /api/v1/cameras/front/still/refresh', { status: 503, body: { error: 'blink_not_configured', detail: 'this hub has no Blink client installed', blink: 'not_configured' } });
-    renderApp('/', hub, me('viewer'));
+    renderApp('/', hub, me('family')); // a snapshot is family and admin (kents_plan_v02 2.2)
     const tile = await screen.findByTestId('tile-front');
     const img = within(tile).getByRole('img');
     expect(img.getAttribute('srcset')).toContain('/api/v1/cameras/front/still?w=320&h=180&fit=cover&fmt=webp&v=abc 320w');

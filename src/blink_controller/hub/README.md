@@ -27,7 +27,10 @@ firmware upload route are still to do (end of the alerts section).
 | `api_device.py` | Device listener: what a display calls (`X-Device-Id` + `X-Api-Key`) |
 | `api_web.py` | Web listener: what the web app calls (proxy identity headers) |
 | `api_common.py` | Error shape, ETags, still responses, the events socket pump |
-| `auth.py` | Trusted-proxy check, identity headers, role mapping, break-glass |
+| `auth.py` | Trusted-proxy check, identity headers, the ordered roles (`viewer < family < admin`), people, break-glass |
+| `access.py` | The one role dependency (`Require`, `Viewer`/`Family`/`Admin`) every web route declares, and the audit trail it fills |
+| `websec.py` | The Origin rule (CSRF) and the security headers (CSP and friends) of the web listener |
+| `audit.py` | The `audit` table: sign-ins, role changes and every change made through the web API |
 | `devices.py` | Display registry, keys, heartbeat, health, commands |
 | `ingest.py` | Clip query, resumable upload, checks, filing, crash recovery |
 | `sm2.py` | Parsing the Sync Module's paths (both layouts, time from the path as UTC) |
@@ -93,13 +96,96 @@ opened and checked, ZIP64, cap, roles, the log).
 | Route | Purpose |
 |---|---|
 | `GET /timeline?from&to&camera&order&limit` | Any role. Camera events overlapping `[from, to)` (default the last 24 h; at most 31 days): `{since, until, now, timezone, cap, truncated, counts, events}`, each event `{id, camera, start, end, kind, source, labels [{label, score}] strongest first, analysis, alert, title, thumb, clip}`. At most 5,000 rows (`events.TIMELINE_CAP`), newest kept (oldest with `order=asc`); `counts` covers the whole range. A real response model, so the contract types it. One statement walks `events_kind` (or `events_camera` with cameras); labels, the fired alert and the clip come from lookups on existing keys (`event_labels` primary key, `alerts` `UNIQUE (event_id, rule_id)`, `clips.id`), so no index was added |
-| `GET /export/plan?from&to&camera&stills&meta` | Admin (`export.EXPORT_ROLES`: add `family` there when that role exists). The files of an export with sizes, clip SHA-256s and the web path to fetch each, totals, `cap_bytes` (`system.export.max_gb`, default 50) and `confirm_bytes` (5 GB); `meta=true` adds the text of `export.csv` and `index.html` for a folder export |
-| `GET /export.zip?from&to&camera&stills` | Admin. The export as one ZIP, streamed: `zipfile` on a non-seekable sink (data descriptors, ZIP64 where needed), stored, read 1 MB at a time, no temporary file. 413 above the cap. Logged as a system event `export` (who, range, cameras, count, bytes) |
-| `POST /export/log` | Admin. The web app reports a folder export it wrote, for the same log |
+| `GET /export/plan?from&to&camera&stills&meta` | Family and admin (`export.EXPORT_ROLES`). The files of an export with sizes, clip SHA-256s and the web path to fetch each, totals, `cap_bytes` (`system.export.max_gb`, default 50) and `confirm_bytes` (5 GB); `meta=true` adds the text of `export.csv` and `index.html` for a folder export |
+| `GET /export.zip?from&to&camera&stills` | Family and admin; audited. The export as one ZIP, streamed: `zipfile` on a non-seekable sink (data descriptors, ZIP64 where needed), stored, read 1 MB at a time, no temporary file. 413 above the cap. Logged as a system event `export` (who, range, cameras, count, bytes) |
+| `POST /export/log` | Family and admin. The web app reports a folder export it wrote, for the same log |
 
 Layout of an export: `<camera id>/<YYYY-MM-DD>/<HH-MM-SS>_<what>.mp4` in the hub's zone (`what` = doorbell, person,
 vehicle, animal or movement; `_2` for a second clip in the same second), a `.webp` thumbnail beside each clip, a `.jpg`
 still when asked, `export.csv` (UTF-8 with a byte-order mark, so spreadsheet programs read it) and `index.html`.
+
+## Security of the web listener (2026-11-28)
+
+Threat model, in ten lines:
+
+1. The web listener is published only to the sign-in proxy; the proxy does passwords and second factors.
+2. Identity headers count only from `webapp.trusted_proxies`; from anyone else they are not even read.
+3. `X-Forwarded-*`, `Forwarded`, `X-Real-IP` never change who the peer is (uvicorn's `proxy_headers` is off).
+4. A signed-in person can do only what their role allows; the hub enforces it on every route and socket.
+5. A hostile web page in a signed-in person's browser cannot change anything: the Origin rule refuses it.
+6. A hostile page cannot frame the app, sniff types or load foreign script: the security headers.
+7. Secrets are write-only: no route returns a value, and the audit log never stores one.
+8. Who did what is kept for 180 days in `audit`; break-glass use is always in it.
+9. The display's listener is separate: device key only, and any `Remote-*` header is refused there.
+10. Out of scope: a compromised proxy or server, and the LAN-only plain-HTTP device link (NFR-SEC-01).
+
+Roles (kents_plan_v02 2.2), ordered, each with everything of the roles before it:
+
+| Role | May |
+|---|---|
+| `viewer` | See cameras, the timeline, events and the digest; play and download clips; live view; mark reviewed; own notification settings |
+| `family` | Also: snooze alerts, ask for a snapshot, pin (keep) a clip, export, talk through a camera; switch mode when modes exist |
+| `admin` | Everything: delete, rules, zones, cameras, people, displays, secrets, configuration, Blink sign-in, retention sweep, `GET /audit`, the talk variant and loudness overrides |
+
+Where a role comes from, highest found wins: the proxy's `Remote-Role` mapped through `webapp.roles` (`admin`,
+`family`, `viewer`, each a name or a list; the defaults are the same words), `webapp.users` (sign-in name or e-mail to
+role), and `system.people`. Nothing found: `webapp.default_role` (`none` = 403, or `viewer`).
+
+**Declaring a route's role.** Every route and WebSocket takes exactly one `access.Require`, normally through an alias
+(`api_web.py`):
+
+```python
+@app.post(f"{P}/thing/{{thing_id}}/poke")
+async def thing_poke(thing_id: str, user: Family) -> dict:   # Viewer (= User), Family or Admin
+    note(reason="...")                                         # optional: extra audit fields, never a secret
+```
+
+For a GET that must be audited, or another action name or error word:
+`Annotated[WebUser, Depends(Require("family", action="export_zip", audit=True))]`. A part of a request that needs
+more than its route uses `demand(user, "family", "pinning")`. `create_web_app` ends with `check_routes`, which stops
+the hub when a route has no `Require`; `tests/test_access.py` holds `EXPECTED_ROLES`, the table every route must match
+(add a new route there), runs every route for every role, and checks that every POST, PUT, PATCH and DELETE leaves an
+audit row. Audit rows are written by the gate (`ProxyAuth`) from what `Require` recorded: action = the route's function
+name unless given, target = the path parameters, status = the answer's.
+
+**People** (optional; readable names and roles in one place, edited on Settings, People):
+
+```json
+"system": { "people": [
+  { "id": "parent1", "name": "Parent One", "logins": ["parent1", "parent1@example.org"], "role": "admin" },
+  { "id": "kid1", "name": "Kid One", "logins": ["kid1@example.org"], "role": "family" }
+] }
+```
+
+A sign-in name belongs to one person only (case does not matter). The display name is shown in the header, for the
+reviewers of an event, the snoozes and the audit log; the sign-in name stays the identity everything is keyed by.
+
+**Origins.** POST, PUT, PATCH, DELETE and WebSocket upgrades must come from the app's own address: the origin of
+`webapp.public_url`, or the address the browser used (its `Origin` equals the request's `Host`, which the proxy keeps),
+or `webapp.allowed_origins` (a list of `scheme://host[:port]`, for development). Otherwise 403 `bad_origin`, logged once
+per origin. Programs that send neither `Origin` nor `Referer` (and no `Sec-Fetch-*`), such as curl with the break-glass
+token, are not affected.
+
+**Headers** on every answer: `Content-Security-Policy: default-src 'self'; script-src 'self' blob:; style-src 'self';
+img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src
+'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; connect-src 'self' ws://<host>
+wss://<host>`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`,
+`Permissions-Policy` (microphone for self; camera, location, payment, USB and the rest off),
+`Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`. `Cache-Control`: `no-store` for API
+answers that set none, the media routes' own `private, max-age=...`, `private, max-age=31536000, immutable` for
+`/assets/`, `no-cache` for pages; `public` is never sent. (`blob:` in `script-src` is the talk microphone's
+AudioWorklet; in `media-src`, live view's Media Source.)
+
+**Audit.** `GET /audit?user&action&from&to&before&limit` (admin): newest first, `next` for the older page. Actions:
+`sign_in` (a person's first request of the day in the hub's zone), `role_changed`, and each route's name
+(`event_patch`, `event_delete`, `config_patch` with the changed `sections`, `secret_put` with the name only,
+`alerts_snooze`, `export_zip`, `live_start`, `talk_start`, `device_cmd`, `retention_sweep`, ...). `ip` is the last
+`X-Forwarded-For` entry the trusted proxy added, for reading only. Kept 180 days (`audit.KEEP_DAYS`).
+
+**Break-glass** (`BLINK_HUB_BREAK_GLASS_TOKEN`, 16+ characters, empty = off): `Authorization: Bearer <token>` straight
+to the web listener from an address that is NOT a trusted proxy and with no `Remote-*` header makes the caller the
+admin `break-glass`. Through the proxy the token is ignored; with an identity header it is refused (401
+`break_glass_refused`). Every break-glass request is audited and the hub warns at start while the variable is set.
 
 ## The display simulator
 

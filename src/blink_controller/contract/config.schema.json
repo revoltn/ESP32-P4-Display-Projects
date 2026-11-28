@@ -927,6 +927,55 @@
       "title": "ObjectsCfg",
       "type": "object"
     },
+    "PersonCfg": {
+      "additionalProperties": false,
+      "description": "One person who signs in through the proxy (kents_plan_v02 2.2): a readable way to give a role.\n\nFeeds the same role resolution as ``webapp.users``; the higher role wins when both name someone.",
+      "properties": {
+        "id": {
+          "description": "Short id, e.g. 'parent1'. Shown nowhere but the configuration.",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "description": "Display name, shown in the header and wherever the app says who did something.",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "logins": {
+          "description": "The sign-in names the proxy sends for this person (Remote-User or Remote-Email), matched without regard to case.",
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Logins",
+          "type": "array"
+        },
+        "role": {
+          "default": "viewer",
+          "description": "viewer, family or admin (kents_plan_v02 2.2).",
+          "enum": [
+            "admin",
+            "family",
+            "viewer"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "logins"
+      ],
+      "title": "PersonCfg",
+      "type": "object"
+    },
     "RetentionCfg": {
       "additionalProperties": false,
       "properties": {
@@ -989,6 +1038,22 @@
           "default": "viewer",
           "description": "Role name(s) from the proxy that mean viewer here.",
           "title": "Viewer"
+        },
+        "family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": "family",
+          "description": "Role name(s) from the proxy that mean family here (between viewer and admin).",
+          "title": "Family"
         }
       },
       "title": "RoleNames",
@@ -1284,6 +1349,16 @@
           "description": "Receive Blink push notifications. Opt-in (NFR-PRIV-03).",
           "title": "Push Events",
           "type": "boolean"
+        },
+        "people": {
+          "default": [],
+          "description": "People who sign in through the proxy, with a display name and a role. Optional: webapp.users still works.",
+          "items": {
+            "$ref": "#/$defs/PersonCfg"
+          },
+          "maxItems": 50,
+          "title": "People",
+          "type": "array"
         }
       },
       "title": "SystemCfg",
@@ -1303,13 +1378,15 @@
           "$ref": "#/$defs/RoleNames",
           "default": {
             "admin": "admin",
-            "viewer": "viewer"
+            "viewer": "viewer",
+            "family": "family"
           }
         },
         "users": {
           "additionalProperties": {
             "enum": [
               "admin",
+              "family",
               "viewer"
             ],
             "type": "string"
@@ -1336,6 +1413,16 @@
             "type": "string"
           },
           "title": "Trusted Proxies",
+          "type": "array"
+        },
+        "allowed_origins": {
+          "default": [],
+          "description": "Extra origins (scheme://host[:port]) whose pages may change things here, for development. The app's own address (public_url, or the address the browser used) is always allowed; nothing else is.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Allowed Origins",
           "type": "array"
         }
       },
@@ -1518,7 +1605,8 @@
         "export": {
           "max_gb": 50.0
         },
-        "push_events": false
+        "push_events": false,
+        "people": []
       }
     },
     "esp_devices": {
@@ -1537,11 +1625,13 @@
         "public_url": "",
         "roles": {
           "admin": "admin",
+          "family": "family",
           "viewer": "viewer"
         },
         "users": {},
         "default_role": "none",
-        "trusted_proxies": []
+        "trusted_proxies": [],
+        "allowed_origins": []
       }
     }
   },

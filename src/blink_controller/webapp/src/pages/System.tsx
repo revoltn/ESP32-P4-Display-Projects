@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { api, describeError } from '../api/endpoints';
 import type { PushDescription, StoragePlace, SweepReport } from '../api/types';
+import { ActivityLog } from '../components/ActivityLog';
 import { BlinkPanel } from '../components/BlinkPanel';
 import { DeviceCard } from '../components/DeviceCard';
 import { AdminOnly } from '../components/Layout';
@@ -275,6 +276,9 @@ export function System() {
       )}
 
       <RecentSystemEvents timeZone={timeZone} />
+      <AdminOnly>
+        <ActivityLog timeZone={timeZone} />
+      </AdminOnly>
       {confirm.dialog}
     </section>
   );

@@ -30,7 +30,7 @@ Ident = Annotated[str, Field(pattern=ID_PATTERN)]
 DeviceId = Annotated[str, Field(pattern=DEVICE_ID_PATTERN)]
 Fraction = Annotated[float, Field(ge=0.0, le=1.0)]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-Role = Literal["admin", "viewer"]
+Role = Literal["admin", "family", "viewer"]  # ordered model, lowest first, in auth.ROLES
 
 
 class Model(BaseModel):
@@ -296,6 +296,40 @@ class ExportCfg(Model):
     max_gb: float = Field(default=50, gt=0, le=4000, description="The most one export (Timeline, Export) may hold, in GB.")
 
 
+class PersonCfg(Model):
+    """One person who signs in through the proxy (kents_plan_v02 2.2): a readable way to give a role.
+
+    Feeds the same role resolution as ``webapp.users``; the higher role wins when both name someone.
+    """
+
+    id: Ident = Field(description="Short id, e.g. 'parent1'. Shown nowhere but the configuration.")
+    name: str = Field(min_length=1, max_length=40, description="Display name, shown in the header and wherever the app says who did something.")
+    logins: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
+        min_length=1, max_length=8,
+        description="The sign-in names the proxy sends for this person (Remote-User or Remote-Email), matched without regard to case.",
+    )
+    role: Role = Field(default="viewer", description="viewer, family or admin (kents_plan_v02 2.2).")
+
+    @field_validator("name")
+    @classmethod
+    def _name_trimmed(cls, v: str) -> str:
+        v = v.strip()
+        if not v or any(ord(ch) < 32 for ch in v):
+            raise ValueError("a display name needs visible characters and no control characters")
+        return v
+
+    @field_validator("logins")
+    @classmethod
+    def _logins_trimmed(cls, v: list[str]) -> list[str]:
+        out = []
+        for item in v:
+            item = item.strip()
+            if not item or any(ch.isspace() or ord(ch) < 32 for ch in item):
+                raise ValueError(f"sign-in name {item!r} must not be empty or hold spaces")
+            out.append(item)
+        return out
+
+
 class SystemCfg(Model):
     timezone: str = Field(default="Australia/Brisbane", description="IANA zone name used for clip folders, schedules and the displays' clocks.")
     share_network_path: str = Field(default="", max_length=260, description="The share's network path, shown beside clips so a file can be found from a PC. Display only.")
@@ -311,6 +345,25 @@ class SystemCfg(Model):
     card: CardCfg = CardCfg()
     export: ExportCfg = ExportCfg()
     push_events: bool = Field(default=False, description="Receive Blink push notifications. Opt-in (NFR-PRIV-03).")
+    people: list[PersonCfg] = Field(
+        default=[], max_length=50,
+        description="People who sign in through the proxy, with a display name and a role. Optional: webapp.users still works.",
+    )
+
+    @model_validator(mode="after")
+    def _people_unique(self) -> "SystemCfg":
+        ids: set[str] = set()
+        logins: dict[str, str] = {}
+        for person in self.people:
+            if person.id in ids:
+                raise ValueError(f"duplicate person id {person.id!r}")
+            ids.add(person.id)
+            for login in person.logins:
+                key = login.casefold()
+                if key in logins:
+                    raise ValueError(f"the sign-in name {login!r} is given to both {logins[key]!r} and {person.id!r}")
+                logins[key] = person.id
+        return self
 
     @field_validator("timezone")
     @classmethod
@@ -410,6 +463,7 @@ class EspDeviceCfg(Model):
 class RoleNames(Model):
     admin: str | list[str] = Field(default="admin", description="Role name(s) from the proxy that mean admin here.")
     viewer: str | list[str] = Field(default="viewer", description="Role name(s) from the proxy that mean viewer here.")
+    family: str | list[str] = Field(default="family", description="Role name(s) from the proxy that mean family here (between viewer and admin).")
 
     def names(self, role: Role) -> set[str]:
         value = getattr(self, role)
@@ -423,6 +477,23 @@ class WebappCfg(Model):
     users: dict[str, Role] = Field(default={}, description="Optional per-user roles, keyed by the proxy's user name or e-mail. For proxies that send no role header.")
     default_role: Literal["none", "viewer"] = Field(default="none", description="Role for a signed-in user with no recognised role. 'none' denies access.")
     trusted_proxies: list[str] = Field(default=[], description="Addresses or networks (CIDR) identity headers are accepted from. Empty = nobody.")
+    allowed_origins: list[str] = Field(
+        default=[], max_length=16,
+        description="Extra origins (scheme://host[:port]) whose pages may change things here, for development. The app's own "
+        "address (public_url, or the address the browser used) is always allowed; nothing else is.",
+    )
+
+    @field_validator("allowed_origins")
+    @classmethod
+    def _valid_origins(cls, v: list[str]) -> list[str]:
+        out = []
+        for item in v:
+            parts = urlsplit(item.strip())
+            if parts.scheme not in ("http", "https") or not parts.hostname or parts.path not in ("", "/") \
+                    or parts.query or parts.fragment or parts.username or parts.password:
+                raise ValueError(f"{item!r} is not an origin like https://host or http://host:port")
+            out.append(f"{parts.scheme}://{parts.netloc.lower()}")
+        return out
 
     @field_validator("public_url")
     @classmethod
