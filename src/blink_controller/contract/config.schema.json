@@ -610,6 +610,36 @@
       "title": "DeviceScreenCfg",
       "type": "object"
     },
+    "DoorbellCfg": {
+      "additionalProperties": false,
+      "description": "A doorbell press with a picture (plan 5.1, doorbell_shot.py).",
+      "properties": {
+        "snapshot": {
+          "default": true,
+          "description": "At a press heard through Blink push, ask the doorbell for a snapshot (one Blink thumbnail command, never more often than system.snapshots.on_request_min_gap_s) and send it as a follow-up to the press alert. The text alert never waits for it. When Blink refuses or does not answer in time, the best frame of the clip that follows the press is sent instead. Each snapshot wakes the camera and uses its battery.",
+          "title": "Snapshot",
+          "type": "boolean"
+        },
+        "snapshot_timeout_s": {
+          "default": 40,
+          "description": "How long the press waits for Blink's snapshot before it falls back to the clip's frame. A snapshot that arrives later still becomes the camera's latest picture.",
+          "maximum": 120,
+          "minimum": 10,
+          "title": "Snapshot Timeout S",
+          "type": "integer"
+        },
+        "clip_window_s": {
+          "default": 120,
+          "description": "A clip at the doorbell that starts within this many seconds after a press belongs to it: it is linked to the press, and its best frame is the press's picture when the snapshot failed.",
+          "maximum": 300,
+          "minimum": 30,
+          "title": "Clip Window S",
+          "type": "integer"
+        }
+      },
+      "title": "DoorbellCfg",
+      "type": "object"
+    },
     "DrawnOn": {
       "additionalProperties": false,
       "properties": {
@@ -777,6 +807,255 @@
         }
       },
       "title": "ExportCfg",
+      "type": "object"
+    },
+    "HealthCardCfg": {
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "default": true,
+          "description": "Watch this and alert when it changes.",
+          "title": "On",
+          "type": "boolean"
+        },
+        "min_free_gb": {
+          "default": 2,
+          "description": "Less free space than this on a display's card is a problem. Only when the display reports its free space.",
+          "maximum": 1000,
+          "minimum": 0.1,
+          "title": "Min Free Gb",
+          "type": "number"
+        }
+      },
+      "title": "HealthCardCfg",
+      "type": "object"
+    },
+    "HealthCfg": {
+      "additionalProperties": false,
+      "description": "The health watch (plan 5.2, health.py): checked every minute; a change of level is one alert, and one more when it clears.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Alert on health changes. Off = the System page still shows them, nothing is sent.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "external": {
+          "default": true,
+          "description": "Also send health alerts to the alert targets (not only to the web app).",
+          "title": "External",
+          "type": "boolean"
+        },
+        "targets": {
+          "default": [],
+          "description": "Names from alert_targets for health alerts. Empty = all of them.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Targets",
+          "type": "array"
+        },
+        "display_offline": {
+          "$ref": "#/$defs/HealthDisplayCfg",
+          "default": {
+            "on": true,
+            "minutes": 10
+          }
+        },
+        "drive_removed": {
+          "$ref": "#/$defs/HealthSwitchCfg",
+          "default": {
+            "on": true
+          },
+          "description": "Blink reports the Sync Module's USB drive removed (a push); clears when Blink reports it inserted or a display sees the module write again."
+        },
+        "no_clips": {
+          "$ref": "#/$defs/HealthNoClipsCfg",
+          "default": {
+            "on": true,
+            "hours": 6,
+            "min_motion": 3
+          }
+        },
+        "blink_signin": {
+          "$ref": "#/$defs/HealthMinutesCfg",
+          "default": {
+            "on": true,
+            "minutes": 15
+          },
+          "description": "The hub's Blink sign-in is not ok."
+        },
+        "push": {
+          "$ref": "#/$defs/HealthMinutesCfg",
+          "default": {
+            "on": true,
+            "minutes": 15
+          },
+          "description": "Blink push is switched on but not connected."
+        },
+        "battery": {
+          "$ref": "#/$defs/HealthSwitchCfg",
+          "default": {
+            "on": true
+          },
+          "description": "A camera reports a low battery."
+        },
+        "share_space": {
+          "$ref": "#/$defs/HealthShareCfg",
+          "default": {
+            "on": true,
+            "min_free_pct": 10
+          }
+        },
+        "card_space": {
+          "$ref": "#/$defs/HealthCardCfg",
+          "default": {
+            "on": true,
+            "min_free_gb": 2.0
+          }
+        },
+        "detector": {
+          "$ref": "#/$defs/HealthSwitchCfg",
+          "default": {
+            "on": true
+          },
+          "description": "The object detector cannot run (model missing or damaged)."
+        },
+        "wifi": {
+          "$ref": "#/$defs/HealthWifiCfg",
+          "default": {
+            "on": true,
+            "max_drops": 10
+          }
+        }
+      },
+      "title": "HealthCfg",
+      "type": "object"
+    },
+    "HealthDisplayCfg": {
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "default": true,
+          "description": "Watch this and alert when it changes.",
+          "title": "On",
+          "type": "boolean"
+        },
+        "minutes": {
+          "default": 10,
+          "description": "A display not heard from for this long is a problem.",
+          "maximum": 1440,
+          "minimum": 1,
+          "title": "Minutes",
+          "type": "integer"
+        }
+      },
+      "title": "HealthDisplayCfg",
+      "type": "object"
+    },
+    "HealthMinutesCfg": {
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "default": true,
+          "description": "Watch this and alert when it changes.",
+          "title": "On",
+          "type": "boolean"
+        },
+        "minutes": {
+          "default": 15,
+          "description": "How long the state may be wrong before it is a problem.",
+          "maximum": 1440,
+          "minimum": 1,
+          "title": "Minutes",
+          "type": "integer"
+        }
+      },
+      "title": "HealthMinutesCfg",
+      "type": "object"
+    },
+    "HealthNoClipsCfg": {
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "default": true,
+          "description": "Watch this and alert when it changes.",
+          "title": "On",
+          "type": "boolean"
+        },
+        "hours": {
+          "default": 6,
+          "description": "A camera with movement pushes but no clip filed in this many hours is a problem.",
+          "maximum": 72,
+          "minimum": 1,
+          "title": "Hours",
+          "type": "integer"
+        },
+        "min_motion": {
+          "default": 3,
+          "description": "Movement pushes the camera must have sent in that time before the check speaks.",
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Min Motion",
+          "type": "integer"
+        }
+      },
+      "title": "HealthNoClipsCfg",
+      "type": "object"
+    },
+    "HealthShareCfg": {
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "default": true,
+          "description": "Watch this and alert when it changes.",
+          "title": "On",
+          "type": "boolean"
+        },
+        "min_free_pct": {
+          "default": 10,
+          "description": "Less free space than this on the share is a problem.",
+          "maximum": 90,
+          "minimum": 1,
+          "title": "Min Free Pct",
+          "type": "integer"
+        }
+      },
+      "title": "HealthShareCfg",
+      "type": "object"
+    },
+    "HealthSwitchCfg": {
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "default": true,
+          "description": "Watch this and alert when it changes.",
+          "title": "On",
+          "type": "boolean"
+        }
+      },
+      "title": "HealthSwitchCfg",
+      "type": "object"
+    },
+    "HealthWifiCfg": {
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "default": true,
+          "description": "Watch this and alert when it changes.",
+          "title": "On",
+          "type": "boolean"
+        },
+        "max_drops": {
+          "default": 10,
+          "description": "More Wi-Fi drops than this in 24 hours on a display is a problem.",
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Max Drops",
+          "type": "integer"
+        }
+      },
+      "title": "HealthWifiCfg",
       "type": "object"
     },
     "HighlightCfg": {
@@ -1279,6 +1558,60 @@
             "max_gb": 50.0
           }
         },
+        "doorbell": {
+          "$ref": "#/$defs/DoorbellCfg",
+          "default": {
+            "snapshot": true,
+            "snapshot_timeout_s": 40,
+            "clip_window_s": 120
+          }
+        },
+        "health": {
+          "$ref": "#/$defs/HealthCfg",
+          "default": {
+            "enabled": true,
+            "external": true,
+            "targets": [],
+            "display_offline": {
+              "minutes": 10,
+              "on": true
+            },
+            "drive_removed": {
+              "on": true
+            },
+            "no_clips": {
+              "hours": 6,
+              "min_motion": 3,
+              "on": true
+            },
+            "blink_signin": {
+              "minutes": 15,
+              "on": true
+            },
+            "push": {
+              "minutes": 15,
+              "on": true
+            },
+            "battery": {
+              "on": true
+            },
+            "share_space": {
+              "min_free_pct": 10,
+              "on": true
+            },
+            "card_space": {
+              "min_free_gb": 2.0,
+              "on": true
+            },
+            "detector": {
+              "on": true
+            },
+            "wifi": {
+              "max_drops": 10,
+              "on": true
+            }
+          }
+        },
         "push_events": {
           "default": false,
           "description": "Receive Blink push notifications. Opt-in (NFR-PRIV-03).",
@@ -1517,6 +1850,54 @@
         },
         "export": {
           "max_gb": 50.0
+        },
+        "doorbell": {
+          "clip_window_s": 120,
+          "snapshot": true,
+          "snapshot_timeout_s": 40
+        },
+        "health": {
+          "battery": {
+            "on": true
+          },
+          "blink_signin": {
+            "minutes": 15,
+            "on": true
+          },
+          "card_space": {
+            "min_free_gb": 2.0,
+            "on": true
+          },
+          "detector": {
+            "on": true
+          },
+          "display_offline": {
+            "minutes": 10,
+            "on": true
+          },
+          "drive_removed": {
+            "on": true
+          },
+          "enabled": true,
+          "external": true,
+          "no_clips": {
+            "hours": 6,
+            "min_motion": 3,
+            "on": true
+          },
+          "push": {
+            "minutes": 15,
+            "on": true
+          },
+          "share_space": {
+            "min_free_pct": 10,
+            "on": true
+          },
+          "targets": [],
+          "wifi": {
+            "max_drops": 10,
+            "on": true
+          }
         },
         "push_events": false
       }

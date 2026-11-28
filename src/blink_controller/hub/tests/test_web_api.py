@@ -217,7 +217,7 @@ async def test_system_page_shows_displays_share_versions_and_blink(running, card
     assert share["clips"] == share["events"] == len(card.uploads) and share["last_clip_at"].endswith("Z")
     assert share["cap_bytes"] == 200 * 1024**3
     assert system["blink"]["state"] == "not_configured"
-    assert system["pipeline"]["stages"] == ["stills", "detection", "alerts"]
+    assert system["pipeline"]["stages"] == ["stills", "detection", "alerts", "doorbell"]
     (display,) = system["devices"]
     assert display["id"] == DEVICE_ID and display["firmware"] == "sim-0.1.0" and display["online"] is True
     assert display["status"]["usb"]["state"] in ("host_idle", "scanning", "uploading") and display["health"]["sd_ok"] is True

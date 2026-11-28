@@ -19,7 +19,10 @@ from .db import Database
 from .detect_worker import Detector, WorkerDetector
 from .detection import DetectionStage
 from .devices import DeviceRegistry
+from .doorbell_shot import DoorbellShots
 from .events import EventBus, EventStore
+from .health import HealthService
+from .health import ensure_schema as health_schema
 from .ingest import IngestService
 from .live import LiveManager
 from .media import MediaService, still_etag
@@ -63,11 +66,14 @@ class Hub:
         # notify_options (send=, retry_delays=, poll_s=) let tests stand in for Apprise and shorten the retry clock.
         self.notifier = Notifier(self.db, self.secrets, lambda: self.config.doc, self.alerts.compose, settings.apprise_dir, **(notify_options or {}))
         self.alerts.notifier = self.notifier
+        # A doorbell press with a picture (plan 5.1): the snapshot at a press, and the last pipeline stage (a press's clip).
+        self.doorbell = DoorbellShots(self)
+        self.notifier.compose_picture = self.doorbell.compose_picture
         self.pipeline = Pipeline(
             settings,
             self.db,
             self.bus,
-            stages=[StillsStage(settings, self.db, self.config, self.media), self.detection, self.alerts],
+            stages=[StillsStage(settings, self.db, self.config, self.media), self.detection, self.alerts, self.doorbell],
         )
         self.ingest = IngestService(settings, self.db, self.config, self.events, on_filed=self.pipeline.enqueue)
         self.devices = DeviceRegistry(settings, self.db, self.secrets, self.config, self.events, self.bus)
@@ -75,6 +81,10 @@ class Hub:
         self.live = LiveManager(self)
         # Blink push (spike H4): idle unless both switches are on (system.push_events and BLINK_HUB_PUSH=1).
         self.push = PushService(settings, self.config, self.events, self.bus, self.alerts, self.blink, command=push_command)
+        # The health watch (plan 5.2): checks every minute, an alert per change of level.
+        self.health = HealthService(self)
+        self.push.on_press = self.doorbell.on_press
+        self.push.on_drive = self.health.drive_changed
 
         # Per-camera status from Blink (online, battery), filled by a Blink implementation.
         self.camera_status: dict[str, dict[str, Any]] = {}
@@ -112,6 +122,7 @@ class Hub:
                 raise RuntimeError(f"the {label} folder {folder} is not writable by this user")
 
         self.db.open()
+        health_schema(self.db)
         self.secrets.load()
         self.bus.bind(asyncio.get_running_loop())
         self.config.on_change.append(self._config_changed)
@@ -138,6 +149,7 @@ class Hub:
             asyncio.create_task(self.retention.run_forever(), name="retention"),
             asyncio.create_task(self.devices.watch(), name="device-watch"),
             asyncio.create_task(self.push.run_forever(), name="push"),
+            asyncio.create_task(self.health.run_forever(), name="health"),
         ]
         self.started_at = time.time()
         self._started = True

@@ -296,6 +296,86 @@ class ExportCfg(Model):
     max_gb: float = Field(default=50, gt=0, le=4000, description="The most one export (Timeline, Export) may hold, in GB.")
 
 
+class DoorbellCfg(Model):
+    """A doorbell press with a picture (plan 5.1, doorbell_shot.py)."""
+
+    snapshot: bool = Field(
+        default=True,
+        description="At a press heard through Blink push, ask the doorbell for a snapshot (one Blink thumbnail command, "
+        "never more often than system.snapshots.on_request_min_gap_s) and send it as a follow-up to the press alert. The "
+        "text alert never waits for it. When Blink refuses or does not answer in time, the best frame of the clip that "
+        "follows the press is sent instead. Each snapshot wakes the camera and uses its battery.",
+    )
+    snapshot_timeout_s: int = Field(
+        default=40, ge=10, le=120,
+        description="How long the press waits for Blink's snapshot before it falls back to the clip's frame. A snapshot that "
+        "arrives later still becomes the camera's latest picture.",
+    )
+    clip_window_s: int = Field(
+        default=120, ge=30, le=300,
+        description="A clip at the doorbell that starts within this many seconds after a press belongs to it: it is linked to "
+        "the press, and its best frame is the press's picture when the snapshot failed.",
+    )
+
+
+class HealthSwitchCfg(Model):
+    on: bool = Field(default=True, description="Watch this and alert when it changes.")
+
+
+class HealthDisplayCfg(Model):
+    on: bool = Field(default=True, description="Watch this and alert when it changes.")
+    minutes: int = Field(default=10, ge=1, le=1440, description="A display not heard from for this long is a problem.")
+
+
+class HealthMinutesCfg(Model):
+    on: bool = Field(default=True, description="Watch this and alert when it changes.")
+    minutes: int = Field(default=15, ge=1, le=1440, description="How long the state may be wrong before it is a problem.")
+
+
+class HealthNoClipsCfg(Model):
+    on: bool = Field(default=True, description="Watch this and alert when it changes.")
+    hours: int = Field(default=6, ge=1, le=72, description="A camera with movement pushes but no clip filed in this many hours is a problem.")
+    min_motion: int = Field(default=3, ge=1, le=1000, description="Movement pushes the camera must have sent in that time before the check speaks.")
+
+
+class HealthShareCfg(Model):
+    on: bool = Field(default=True, description="Watch this and alert when it changes.")
+    min_free_pct: int = Field(default=10, ge=1, le=90, description="Less free space than this on the share is a problem.")
+
+
+class HealthCardCfg(Model):
+    on: bool = Field(default=True, description="Watch this and alert when it changes.")
+    min_free_gb: float = Field(
+        default=2, ge=0.1, le=1000,
+        description="Less free space than this on a display's card is a problem. Only when the display reports its free space.",
+    )
+
+
+class HealthWifiCfg(Model):
+    on: bool = Field(default=True, description="Watch this and alert when it changes.")
+    max_drops: int = Field(default=10, ge=1, le=1000, description="More Wi-Fi drops than this in 24 hours on a display is a problem.")
+
+
+class HealthCfg(Model):
+    """The health watch (plan 5.2, health.py): checked every minute; a change of level is one alert, and one more when it clears."""
+
+    enabled: bool = Field(default=True, description="Alert on health changes. Off = the System page still shows them, nothing is sent.")
+    external: bool = Field(default=True, description="Also send health alerts to the alert targets (not only to the web app).")
+    targets: list[str] = Field(default=[], description="Names from alert_targets for health alerts. Empty = all of them.")
+    display_offline: HealthDisplayCfg = HealthDisplayCfg()
+    drive_removed: HealthSwitchCfg = Field(
+        default=HealthSwitchCfg(), description="Blink reports the Sync Module's USB drive removed (a push); clears when Blink reports it inserted or a display sees the module write again.",
+    )
+    no_clips: HealthNoClipsCfg = HealthNoClipsCfg()
+    blink_signin: HealthMinutesCfg = Field(default=HealthMinutesCfg(), description="The hub's Blink sign-in is not ok.")
+    push: HealthMinutesCfg = Field(default=HealthMinutesCfg(), description="Blink push is switched on but not connected.")
+    battery: HealthSwitchCfg = Field(default=HealthSwitchCfg(), description="A camera reports a low battery.")
+    share_space: HealthShareCfg = HealthShareCfg()
+    card_space: HealthCardCfg = HealthCardCfg()
+    detector: HealthSwitchCfg = Field(default=HealthSwitchCfg(), description="The object detector cannot run (model missing or damaged).")
+    wifi: HealthWifiCfg = HealthWifiCfg()
+
+
 class SystemCfg(Model):
     timezone: str = Field(default="Australia/Brisbane", description="IANA zone name used for clip folders, schedules and the displays' clocks.")
     share_network_path: str = Field(default="", max_length=260, description="The share's network path, shown beside clips so a file can be found from a PC. Display only.")
@@ -310,6 +390,8 @@ class SystemCfg(Model):
     retention: RetentionCfg = RetentionCfg()
     card: CardCfg = CardCfg()
     export: ExportCfg = ExportCfg()
+    doorbell: DoorbellCfg = DoorbellCfg()
+    health: HealthCfg = HealthCfg()
     push_events: bool = Field(default=False, description="Receive Blink push notifications. Opt-in (NFR-PRIV-03).")
 
     @field_validator("timezone")
@@ -345,6 +427,14 @@ class SystemCfg(Model):
             for zone in rule.required_zones:
                 if zone not in zones:
                     raise ValueError(f"alert rule {rule.id!r} requires the unknown zone {zone!r}")
+        return self
+
+    @model_validator(mode="after")
+    def _health_targets(self) -> "SystemCfg":
+        targets = {t.name for t in self.alert_targets}
+        for name in self.health.targets:
+            if name not in targets:
+                raise ValueError(f"health names the unknown alert target {name!r}")
         return self
 
 

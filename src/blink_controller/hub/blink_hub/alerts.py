@@ -464,6 +464,10 @@ class AlertService:
         """(title, body, attachment path or None) for an alert row about to be sent."""
         title = row["title"]
         doc = self.config.doc
+        if str(row["rule_id"]).startswith("health:"):  # a health alert (health.py): the sentence, and where to look
+            event = self.events.get_row(row["event_id"])
+            body = (event["message"] if event is not None and event["message"] else title)
+            return title, body + (f"\n{doc.webapp.public_url}/system#health" if doc.webapp.public_url else ""), None
         rule = next((r for r in doc.system.alert_rules if r.id == row["rule_id"]), None)
         facts = self.facts_for(row["event_id"], doc)
         if rule is None or facts is None:
@@ -477,7 +481,8 @@ class AlertService:
         if doc.webapp.public_url:
             body += "\n" + render(rule.link, values)
         attach = None
-        if rule.attach == "best_still":
+        # A press from push goes out as text at once; its picture is a follow-up of its own (doorbell_shot.py).
+        if rule.attach == "best_still" and facts.kind != "doorbell":
             still = self.media.event_still(row["event_id"])
             if still is not None:
                 analysis = facts.analysis or {}

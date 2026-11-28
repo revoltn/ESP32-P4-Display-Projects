@@ -141,6 +141,26 @@ class TimelineResponse(BaseModel):
     events: list[TimelineEvent]
 
 
+class HealthCheck(BaseModel):
+    """One check of the health watch (health.py)."""
+
+    id: str = Field(description="display_offline, drive_removed, no_clips, blink_signin, push, battery, share_space, card_space, detector or wifi.")
+    title: str
+    level: Literal["ok", "warn", "bad", "unknown", "off"] = Field(
+        description="ok; warn (amber); bad (red); unknown = the hub cannot tell (never alerts); off = switched off in system.health."
+    )
+    text: str = Field(description="One plain sentence.")
+    since: float | None = Field(description="Epoch seconds since the check has been at this level; null = changed since the last round.")
+
+
+class HealthResponse(BaseModel):
+    level: Literal["ok", "warn", "bad"] = Field(description="The worst level of all checks (unknown and off do not count).")
+    alerts: bool = Field(description="system.health.enabled: whether changes are sent as alerts.")
+    checked_at: float | None = Field(description="When the hub last ran the checks (every minute), epoch seconds; null before the first round.")
+    now: float
+    checks: list[HealthCheck]
+
+
 class ExportFile(BaseModel):
     path: str = Field(description="Where it goes in the export: <camera>/<YYYY-MM-DD>/<HH-MM-SS>_<what>.mp4 (.webp thumbnail, .jpg still), or export.csv / index.html.")
     kind: Literal["clip", "still", "thumb", "meta"]
@@ -692,6 +712,11 @@ def create_web_app(hub: Hub) -> FastAPI:
             "sockets": {"devices": hub.bus.count("device"), "web": hub.bus.count("web")},
             "live": hub.live.describe(),
         }
+
+    @app.get(f"{P}/health", response_model=HealthResponse, tags=["system"],
+             summary="The health watch: every check with its level, one sentence and since when (every role)")
+    async def health(user: User) -> HealthResponse:
+        return HealthResponse(**hub.health.report())
 
     @app.post(f"{P}/retention/sweep", tags=["system"], summary="Run the retention sweep now (admin)")
     async def retention_sweep(user: Admin) -> dict[str, Any]:

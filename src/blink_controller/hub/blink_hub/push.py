@@ -14,6 +14,10 @@ and ``BLINK_HUB_PUSH=1`` in the environment. Then the hub
    below),
 4. sends the receipts Blink asks for (``blink.push_acknowledge``).
 
+Since plan 5.1 / 5.2: after a press's alert rules are started, ``on_press`` asks for the press's picture
+(doorbell_shot.py); every accepted motion push and press is kept as a push mark, and Blink's
+``local_storage_usb_removed`` / ``..._inserted`` pushes go to ``on_drive`` (health.py).
+
 Nothing in here may affect clip filing, detection or alerts: every failure is caught, shown as the push
 state (``off | registering | connected | reconnecting | error`` and a reason) and journaled once.
 
@@ -64,6 +68,7 @@ from .alerts import PRESS_WINDOW_S
 from .blink import BlinkClient, BlinkUnavailable
 from .config import ConfigStore
 from .events import EventStore
+from .health import record_push_mark
 from .settings import Settings
 
 log = logging.getLogger(__name__)
@@ -109,6 +114,9 @@ class PushService:
         self._first: set[str] = set()
         self._rule_tasks: set[asyncio.Task] = set()
         self._journaled: set[str] = set()
+        # Set by the hub: a press's picture (doorbell_shot.py) and the drive state from Blink's storage pushes (health.py).
+        self.on_press: Any = None  # (event_id, camera_id, ts, the press's alert-rules task) -> None
+        self.on_drive: Any = None  # ("removed" | "inserted", ts) -> None
 
     # ---- the two switches --------------------------------------------------------------------------
 
@@ -399,8 +407,9 @@ class PushService:
         if kind not in ("doorbell_press", "camera_motion"):
             label = f"{msg.get('category') or '?'}/{msg.get('event_type') or '?'}"[:60]
             self.other[label] += 1
-            self._note(label, None, None, "not a press or motion")
-            log.info("push: another kind of push (%s)", label)
+            outcome = self._drive(msg, now)
+            self._note(label, None, None, outcome or "not a press or motion")
+            log.info("push: another kind of push (%s)%s", label, f": {outcome}" if outcome else "")
             return
         sent = msg.get("sent")
         age = None if not isinstance(sent, (int, float)) else now - float(sent)
@@ -427,6 +436,7 @@ class PushService:
         if kind == "camera_motion":
             self.counts["camera_motion"] += 1
             self.last_motion[camera_id] = float(sent)
+            record_push_mark(self.events.db, camera_id, float(sent), "motion")
             outcome = self._motion(camera_id, float(sent))
             self._note(kind, camera_id, age, outcome)
             log.info("push: motion at %s, %.1f s after Blink stamped it (%s) [%s]", camera_id, age, outcome, str(msg.get("event_type") or "?")[:30])
@@ -475,6 +485,29 @@ class PushService:
         task = asyncio.create_task(self._alert_rules(event_id), name="push-rules")
         self._rule_tasks.add(task)
         task.add_done_callback(self._rule_tasks.discard)
+        record_push_mark(self.events.db, camera_id, sent, "press")
+        if self.on_press is not None:  # the picture follows the text alert; it never holds it up (plan 5.1)
+            try:
+                self.on_press(event_id, camera_id, sent, task)
+            except Exception:
+                log.exception("push: the press picture could not be started")
+
+    def _drive(self, msg: dict[str, Any], now: float) -> str | None:
+        """Blink's ``local_storage_usb_removed`` / ``..._inserted`` pushes become the drive state (health watch)."""
+        event_type = str(msg.get("event_type") or "").lower()
+        state = "removed" if event_type.endswith("usb_removed") else "inserted" if event_type.endswith("usb_inserted") else None
+        if state is None or self.on_drive is None:
+            return None
+        theirs, mine = msg.get("account_id"), self.blink.push_context().get("account_id")
+        if theirs is not None and mine is not None and str(theirs) != str(mine):
+            return "ignored (another account)"
+        sent = msg.get("sent")
+        try:
+            self.on_drive(state, float(sent) if isinstance(sent, (int, float)) else now)
+        except Exception:
+            log.exception("push: the drive state could not be stored")
+            return None
+        return f"drive {state}"
 
     async def _alert_rules(self, event_id: str) -> None:
         """Rules and targets for the press, like any event. A failure here costs the extra alert only."""

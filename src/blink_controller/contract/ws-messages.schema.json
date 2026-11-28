@@ -503,6 +503,70 @@
       "title": "EventUpdatedMsg",
       "type": "object"
     },
+    "HealthMsg": {
+      "additionalProperties": false,
+      "description": "A health check changed level (health.py, plan 5.2): one message per change, and one when it clears.\n\nQuiet by design: the web app shows a small notice without sound and turns the header's shield amber or red; the\nfull list is GET /health. Displays get it too, and today's firmware ignores the type (no firmware change needed).\nKeys stay short; the text is at most 200 characters.",
+      "properties": {
+        "t": {
+          "const": "health",
+          "default": "health",
+          "title": "T",
+          "type": "string"
+        },
+        "check": {
+          "description": "Which check: display_offline, drive_removed, no_clips, blink_signin, push, battery, share_space, card_space, detector, wifi.",
+          "title": "Check",
+          "type": "string"
+        },
+        "level": {
+          "description": "The new level; ok = recovered.",
+          "enum": [
+            "ok",
+            "warn",
+            "bad"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "was": {
+          "anyOf": [
+            {
+              "enum": [
+                "ok",
+                "warn",
+                "bad"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The level announced before this one.",
+          "title": "Was"
+        },
+        "text": {
+          "description": "One plain sentence.",
+          "maxLength": 200,
+          "title": "Text",
+          "type": "string"
+        },
+        "ts": {
+          "title": "Ts",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "check",
+        "level",
+        "text",
+        "ts"
+      ],
+      "title": "HealthMsg",
+      "type": "object"
+    },
     "HeapFigures": {
       "additionalProperties": true,
       "properties": {
@@ -614,6 +678,7 @@
           "config_changed": "#/$defs/ConfigChangedMsg",
           "doorbell": "#/$defs/DoorbellMsg",
           "event": "#/$defs/EventMsg",
+          "health": "#/$defs/HealthMsg",
           "hello": "#/$defs/HelloMsg",
           "live": "#/$defs/LiveMsg",
           "motion": "#/$defs/MotionMsg",
@@ -659,6 +724,9 @@
         },
         {
           "$ref": "#/$defs/OtaMsg"
+        },
+        {
+          "$ref": "#/$defs/HealthMsg"
         }
       ],
       "description": "Sent by the hub on WS /api/v1/device/ws."
@@ -674,6 +742,7 @@
           "doorbell": "#/$defs/DoorbellMsg",
           "event": "#/$defs/EventMsg",
           "event_updated": "#/$defs/EventUpdatedMsg",
+          "health": "#/$defs/HealthMsg",
           "hello": "#/$defs/HelloMsg",
           "live": "#/$defs/LiveMsg",
           "motion": "#/$defs/MotionMsg",
@@ -721,6 +790,9 @@
         },
         {
           "$ref": "#/$defs/DeviceMsg"
+        },
+        {
+          "$ref": "#/$defs/HealthMsg"
         }
       ],
       "description": "Sent by the hub on WS /api/v1/ws (web pages)."

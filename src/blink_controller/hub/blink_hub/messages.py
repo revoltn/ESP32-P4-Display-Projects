@@ -202,6 +202,23 @@ class MotionMsg(_FromHub):
     ts: int = Field(description="When Blink saw the movement, epoch seconds.")
 
 
+class HealthMsg(_FromHub):
+    """A health check changed level (health.py, plan 5.2): one message per change, and one when it clears.
+
+    Quiet by design: the web app shows a small notice without sound and turns the header's shield amber or red; the
+    full list is GET /health. Displays get it too, and today's firmware ignores the type (no firmware change needed).
+    Keys stay short; the text is at most 200 characters.
+    """
+
+    t: Literal["health"] = "health"
+    check: str = Field(description="Which check: display_offline, drive_removed, no_clips, blink_signin, push, battery, "
+                       "share_space, card_space, detector, wifi.")
+    level: Literal["ok", "warn", "bad"] = Field(description="The new level; ok = recovered.")
+    was: Literal["ok", "warn", "bad"] | None = Field(default=None, description="The level announced before this one.")
+    text: str = Field(max_length=200, description="One plain sentence.")
+    ts: int
+
+
 class ConfigChangedMsg(_FromHub):
     t: Literal["config_changed"] = "config_changed"
     etag: str
@@ -257,20 +274,24 @@ class DeviceMsg(_FromHub):
 
 
 HubToDevice = Annotated[
-    Union[HelloMsg, PingMsg, StillMsg, EventMsg, AlertMsg, DoorbellMsg, MotionMsg, ConfigChangedMsg, LiveMsg, BlinkMsg, CmdMsg, OtaMsg],
+    Union[HelloMsg, PingMsg, StillMsg, EventMsg, AlertMsg, DoorbellMsg, MotionMsg, ConfigChangedMsg, LiveMsg, BlinkMsg, CmdMsg, OtaMsg,
+          HealthMsg],
     Field(discriminator="t"),
 ]
 HubToWeb = Annotated[
     Union[
         HelloMsg, PingMsg, StillMsg, EventMsg, EventUpdatedMsg, AlertMsg, DoorbellMsg, MotionMsg,
         ConfigChangedMsg, ConfigRejectedMsg, LiveMsg, BlinkMsg, DeviceMsg,
+        HealthMsg,
     ],
     Field(discriminator="t"),
 ]
 
 # Which hub messages go to which kind of socket.
-DEVICE_TYPES = frozenset({"hello", "ping", "still", "event", "alert", "doorbell", "motion", "config_changed", "live", "blink", "cmd", "ota"})
+DEVICE_TYPES = frozenset({"hello", "ping", "still", "event", "alert", "doorbell", "motion", "config_changed", "live", "blink", "cmd", "ota",
+                          "health"})
 WEB_TYPES = frozenset({
     "hello", "ping", "still", "event", "event_updated", "alert", "doorbell", "motion",
     "config_changed", "config_rejected", "live", "blink", "device",
+    "health",
 })

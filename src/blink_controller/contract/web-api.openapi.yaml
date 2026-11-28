@@ -772,6 +772,19 @@ paths:
                 additionalProperties: true
                 type: object
                 title: Response System Api V1 System Get
+  /api/v1/health:
+    get:
+      tags:
+      - system
+      summary: 'The health watch: every check with its level, one sentence and since when (every role)'
+      operationId: health_api_v1_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
   /api/v1/retention/sweep:
     post:
       tags:
@@ -1771,6 +1784,82 @@ components:
           title: Detail
       type: object
       title: HTTPValidationError
+    HealthCheck:
+      properties:
+        id:
+          type: string
+          title: Id
+          description: display_offline, drive_removed, no_clips, blink_signin, push, battery, share_space, card_space,
+            detector or wifi.
+        title:
+          type: string
+          title: Title
+        level:
+          type: string
+          enum:
+          - ok
+          - warn
+          - bad
+          - unknown
+          - 'off'
+          title: Level
+          description: ok; warn (amber); bad (red); unknown = the hub cannot tell (never alerts); off = switched
+            off in system.health.
+        text:
+          type: string
+          title: Text
+          description: One plain sentence.
+        since:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Since
+          description: Epoch seconds since the check has been at this level; null = changed since the last round.
+      type: object
+      required:
+      - id
+      - title
+      - level
+      - text
+      - since
+      title: HealthCheck
+      description: One check of the health watch (health.py).
+    HealthResponse:
+      properties:
+        level:
+          type: string
+          enum:
+          - ok
+          - warn
+          - bad
+          title: Level
+          description: The worst level of all checks (unknown and off do not count).
+        alerts:
+          type: boolean
+          title: Alerts
+          description: 'system.health.enabled: whether changes are sent as alerts.'
+        checked_at:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Checked At
+          description: When the hub last ran the checks (every minute), epoch seconds; null before the first round.
+        now:
+          type: number
+          title: Now
+        checks:
+          items:
+            $ref: '#/components/schemas/HealthCheck'
+          type: array
+          title: Checks
+      type: object
+      required:
+      - level
+      - alerts
+      - checked_at
+      - now
+      - checks
+      title: HealthResponse
     LiveOpen:
       properties:
         camera:

@@ -42,6 +42,8 @@ firmware upload route are still to do (end of the alerts section).
 | `retention.py` | Pruning the share by age and size cap |
 | `blink.py` | The one Blink interface, and a "not configured" implementation |
 | `push.py`, `../blink_push/` | Blink push (spike H4): the hub's supervisor, event making and receipts; and the child process that talks only to Google |
+| `doorbell_shot.py` | A doorbell press with a picture: the snapshot at a press, the clip-frame fallback (the pipeline's last stage), the one `picture` follow-up |
+| `health.py` | The health watch: pure checks, the minute task, one alert per change of level, `push_marks` |
 | `blink_cloud.py`, `blink_guard.py` | The Blink client (madmachinations' client, vendored in `_vendor/` with its licence and provenance) and the request guard in front of it |
 | `db.py`, `ids.py`, `tzrule.py` | SQLite (WAL), ids, POSIX TZ rules for the displays |
 | `tools/` | Fake card, display simulator (the firmware's reference), contract export, `detect_replay.py` (label report over clips on a share), `seed_timeline.py` (fills a throw-away test hub with ~9 days of made-up events for the web app's timeline tests; never for a real hub) |
@@ -86,7 +88,28 @@ user, label filters), `test_detect_replay`, and `test_detect_model` (the real mo
 loopback stand-ins for Google's services) and `test_push` (the guard with the switches off and on, which Blink client
 id is used, the service with a scripted child, press and clip de-duplication), and `test_timeline` (`GET /timeline`:
 range overlap, colour inputs, cap, cameras filter, roles, the index the query walks) and `test_export` (plan, the ZIP
-opened and checked, ZIP64, cap, roles, the log).
+opened and checked, ZIP64, cap, roles, the log), `test_doorbell_picture` (a press's snapshot through the real
+client against `fake_blink.py`: success, refusal, sign-out, live view, timeout, late snapshot, the clip-frame fallback,
+the gap, the switch, one follow-up only) and `test_health` (every check table-driven, one alert per change, restart,
+snooze, the drive pushes, `GET /health`).
+
+## Doorbell picture and health watch (2026-11-28)
+
+- **A press with a picture** (`system.doorbell`: `snapshot` default on, `snapshot_timeout_s` 40, `clip_window_s` 120).
+  The press's text alert goes out at once. Then the hub makes ONE Blink call, the same as the Refresh button:
+  `BlinkClient.snapshot` (`POST .../doorbells/{id}/thumbnail`, the command poll, home-screen re-reads until the picture
+  changes, the JPEG). At most once per camera per `system.snapshots.on_request_min_gap_s` (shared with the button),
+  never while Blink is not ok or a live view of that camera is open. The picture becomes the press's still and goes to
+  each target that got the text as one more delivery in the same alert row (`kind: "picture"`, "<title> - picture").
+  Refused or timed out: the best frame of the clip that follows within 120 s (linked both ways) instead. One follow-up
+  per press at most; `data.picture` on the press and `doorbell_picture` system events say what happened.
+- **Health watch** (`system.health`, each check with its own `on` and threshold): checked every minute (first run a
+  minute after the start), one alert per change of level among ok, warn and bad through the normal targets (rule
+  `health:<check>`), a "recovered" alert when it clears, a quiet `health` message to pages and displays. The announced
+  level per check is kept in `health_state`, so a restart does not alert again; snooze `all` holds it back.
+  `GET /health` (every role) lists every check. Card space is `unknown` until the display reports `sd.free_mb`.
+  Blink's `local_storage_usb_removed` / `..._inserted` pushes set the drive state; motion pushes and presses are kept
+  14 days in `push_marks` for the no-clips check.
 
 ## Timeline and export (2026-11-28)
 

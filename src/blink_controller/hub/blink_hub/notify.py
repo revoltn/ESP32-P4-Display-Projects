@@ -97,6 +97,8 @@ class Notifier:
         self._idle = asyncio.Event()
         self._idle.set()
         self._lock = asyncio.Lock()  # one send at a time, test sends and notices included
+        # A delivery with kind "picture" is a doorbell press's picture follow-up (doorbell_shot.py), composed by this.
+        self.compose_picture: Callable[[Any], Awaitable[tuple[str, str, Path | None] | None]] | None = None
 
     # ---- one send -------------------------------------------------------------------------------
 
@@ -182,6 +184,7 @@ class Notifier:
             self.db.execute("UPDATE alerts SET next_retry_at=NULL WHERE id=?", (alert_id,))
             return
         title, body, attach = await self._compose(row)
+        picture: tuple[str, str, Path | None] | None = None
         enabled = {t.name for t in self._doc().system.alert_targets if t.enabled}
         for d in open_:
             now = time.time()
@@ -189,7 +192,15 @@ class Notifier:
             if d["target"] not in enabled:
                 d.update(state="skipped", error="target_disabled")
                 continue
-            ok, error = await self.send_text(d["target"], title, body, attach)
+            if d.get("kind") == "picture":
+                if picture is None and self.compose_picture is not None:
+                    picture = await self.compose_picture(row)
+                if picture is None:
+                    d.update(state="skipped", error="no_picture")
+                    continue
+                ok, error = await self.send_text(d["target"], *picture)
+            else:
+                ok, error = await self.send_text(d["target"], title, body, attach)
             d["attempts"] = int(d.get("attempts", 0)) + 1
             if ok:
                 d.update(state="sent", error=None)
@@ -201,6 +212,11 @@ class Notifier:
                 d.update(state="retry", error=error, due=now + self.retry_delays[d["attempts"] - 1])
             log.info("notify: alert %d to %s: %s%s", alert_id, d["target"], d["state"], f" ({error})" if error else "")
         retry = [d["due"] for d in deliveries if d.get("state") == "retry" and d.get("due")]
+        # A press's picture follow-up may have been added while these were being sent (doorbell_shot.py): keep it, send it next.
+        added = loads(self.db.scalar("SELECT deliveries FROM alerts WHERE id=?", (alert_id,)), [])[len(deliveries):]
+        if any(d.get("state") == "pending" for d in added):
+            retry.append(time.time())
+            asyncio.get_running_loop().call_soon(self.enqueue, alert_id)
         self.db.execute(
-            "UPDATE alerts SET deliveries=?, next_retry_at=? WHERE id=?", (dumps(deliveries), min(retry) if retry else None, alert_id)
+            "UPDATE alerts SET deliveries=?, next_retry_at=? WHERE id=?", (dumps(deliveries + added), min(retry) if retry else None, alert_id)
         )

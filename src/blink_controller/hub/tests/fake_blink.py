@@ -15,6 +15,7 @@ Both libraries' spellings of each call are served, because they differ.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import re
@@ -150,6 +151,7 @@ class FakeBlink:
         self.command_polls_until_complete = 1
         self.command_polls: dict[int, int] = {}
         self.snapshot_status = 200
+        self.snapshot_delay_s = 0.0  # a doorbell busy recording at a press answers late (hub doorbell picture tests)
         self.snapshot_returns_command = True
         self.rereads_until_new_thumbnail = 2
         self._rereads_left: dict[int, int] = {}
@@ -256,6 +258,8 @@ class FakeBlink:
             return web.json_response({"valid": valid, "require_new_pin": False})
 
         if path.endswith("/thumbnail") and method == "POST":
+            if self.snapshot_delay_s:
+                await asyncio.sleep(self.snapshot_delay_s)
             return self._snapshot(path)
         match = re.fullmatch(r"/network/\d+/command/(\d+)", path) or re.fullmatch(
             r"/accounts/\d+/networks/\d+/commands/(\d+)", path
