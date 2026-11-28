@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { NavLink, Outlet } from 'react-router';
 import { blinkStateText } from '../lib/format';
+import type { Ability } from '../lib/roles';
 import { useLiveStatus } from '../state/live';
 import { useAlerts } from '../state/alerts';
 import { useSession } from '../state/session';
@@ -105,6 +106,12 @@ export function Layout() {
       </footer>
     </div>
   );
+}
+
+/** Shown only to a role that may do `what` (lib/roles.ts). */
+export function Can({ what, children }: { what: Ability; children: ReactNode }) {
+  const { can } = useSession();
+  return can(what) ? <>{children}</> : null;
 }
 
 export function AdminOnly({ children }: { children: ReactNode }) {

@@ -198,7 +198,12 @@ async def still_response(
             hub.media.rendition, still, width=width, height=height, fit=fit, rot=rot, quality=quality, fmt=fmt
         )
     except MediaError as exc:
-        raise ApiError(404 if "gone" in str(exc) else 400, "render_failed", str(exc)) from None
+        text = str(exc)
+        if text.startswith("cannot read picture"):
+            # The decoder's own words can name the file's place on the share: log them, answer without them.
+            log.warning("still %s could not be rendered: %s", still.id, text)
+            text = "cannot read picture"
+        raise ApiError(404 if "gone" in text else 400, "render_failed", text) from None
     return FileResponse(path, media_type="image/webp" if fmt == "webp" else "image/jpeg", headers=headers)
 
 

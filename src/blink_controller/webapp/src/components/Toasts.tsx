@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink } from 'react-router';
-import { api } from '../api/endpoints';
+import { api, describeError } from '../api/endpoints';
 import { capitalize, toastHeadline, toastLifetimeMs, type Toast } from '../lib/alerts';
 import { doorbellLimitS } from '../lib/doorbellLive';
-import { ago } from '../lib/time';
+import { ago, formatTs } from '../lib/time';
 import { useCameras } from '../state/cameras';
 import { useAlerts } from '../state/alerts';
 import { useSession } from '../state/session';
@@ -141,7 +141,7 @@ export function SoundGate() {
 /** This browser's alert settings: sound, desktop notifications, live view on a doorbell press. Everyone may change them. */
 export function AlertMenu() {
   const { sound, desktop, unread, autoLive } = useAlerts();
-  const { isAdmin, me } = useSession();
+  const { isAdmin, me, can } = useSession();
   const supported = desktop.permission !== 'unsupported';
   return (
     <details className="alert-menu">
@@ -183,6 +183,7 @@ export function AlertMenu() {
           picture starts, unless you click or tap it, and goes back to the page you were on. Each live view wakes the camera and uses
           its battery.
         </p>
+        {can('snooze') && <SnoozeAll />}
         {isAdmin && (
           <p>
             <NavLink to="/settings/alerts">Alert rules and targets</NavLink>
@@ -190,6 +191,47 @@ export function AlertMenu() {
         )}
       </div>
     </details>
+  );
+}
+
+/** Hold back every alert for a while (family and admin; per camera and per rule: Settings, Alerts). */
+function SnoozeAll() {
+  const alerts = useAlerts();
+  const { timeZone } = useSession();
+  const [error, setError] = useState<string | null>(null);
+  const all = alerts.state?.snoozes.find((s) => s.scope === 'all');
+  const run = async (fn: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setError(describeError(err));
+    }
+    alerts.refresh();
+  };
+  return (
+    <div className="snooze-all" data-testid="snooze-all">
+      <h2>Snooze</h2>
+      {all ? (
+        <p className="small">
+          All alerts are held back until {formatTs(all.until, timeZone)}, by {all.by_name ?? all.by}.{' '}
+          <button type="button" className="btn-link" onClick={() => void run(() => api.unsnooze('all'))}>
+            End now
+          </button>
+        </p>
+      ) : (
+        <p className="muted small">Hold back every alert for a while. They still appear on the events.</p>
+      )}
+      <p>
+        <button type="button" className="btn btn-small" onClick={() => void run(() => api.snooze('all', 60))} aria-label="All alerts off for 1 hour">
+          1 hour
+        </button>{' '}
+        <button type="button" className="btn btn-small" onClick={() => void run(() => api.snooze('all', 240))} aria-label="All alerts off for 4 hours">
+          4 hours
+        </button>
+      </p>
+      {error && <p className="small tone-warn" role="alert">{error}</p>}
+    </div>
   );
 }
 

@@ -6,7 +6,7 @@
 // still from the hub, so the picture the toast shows is a real one. Screenshots 40 to 44.
 
 import { expect, test, type Browser, type Page, type WebSocketRoute } from '@playwright/test';
-import { IDENTITY, openAs, pageErrors, proxyUrl, shot } from './hub';
+import { IDENTITY, openAs, pageErrors, proxyUrl, shot, watch } from './hub';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -21,10 +21,7 @@ const CHECKS = ['display_offline', 'drive_removed', 'no_clips', 'blink_signin', 
 async function openViewer(browser: Browser, path: string): Promise<{ page: Page; hub: () => WebSocketRoute }> {
   const ctx = await browser.newContext({ baseURL: proxyUrl('viewer'), viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
-  page.on('pageerror', (err) => pageErrors.push(`${path}: ${err.message}`));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error' && !/Failed to load resource/.test(msg.text())) pageErrors.push(`${path}: console: ${msg.text()}`);
-  });
+  await watch(page, path); // script errors, console errors and CSP violations
   let route: WebSocketRoute | null = null;
   await page.routeWebSocket(/\/api\/v1\/ws$/, (ws) => {
     const server = ws.connectToServer();

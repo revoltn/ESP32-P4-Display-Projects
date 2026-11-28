@@ -29,6 +29,9 @@ export type ExportLog = Web['schemas']['ExportLog'];
 export type HealthResponse = Web['schemas']['HealthResponse'];
 export type HealthCheck = Web['schemas']['HealthCheck'];
 export type HealthLevel = HealthCheck['level'];
+/** GET /audit (typed in the contract; admin only). */
+export type AuditPage = Web['schemas']['AuditPage'];
+export type AuditRow = Web['schemas']['AuditRow'];
 
 export type HubMessage = Ws['schemas']['HubToWeb'];
 export type HubMessageType = HubMessage['t'];
@@ -48,6 +51,7 @@ export type AlertTargetCfg = Cfg['schemas']['AlertTargetCfg'];
 export type ScheduleWindow = Cfg['schemas']['ScheduleWindow'];
 export type EspAlertsCfg = Cfg['schemas']['EspAlertsCfg'];
 export type AlertLabel = AlertRuleCfg['labels'][number];
+export type PersonCfg = Cfg['schemas']['PersonCfg'];
 
 // ---- hand-written: free-form in the contract -------------------------------------------------------
 
@@ -147,6 +151,8 @@ export interface HubEvent {
   notifications?: EventNotification[];
   reviewed: boolean;
   reviewed_by: string[];
+  /** reviewed_by with display names from system.people (newer hubs). */
+  reviewed_by_names?: string[];
   /** True when this user has not read it; null for system events and old hubs. */
   unread?: boolean | null;
   retain_until: string | null;
@@ -214,6 +220,8 @@ export interface Snooze {
   scope: string;
   until: number;
   by: string;
+  /** The display name from system.people, else the sign-in name. */
+  by_name?: string;
   at: number;
 }
 

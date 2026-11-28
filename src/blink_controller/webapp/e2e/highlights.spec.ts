@@ -5,7 +5,7 @@
 // page reads the settings from, and the Settings page that edits them, are the hub's real ones.
 
 import { expect, test, type Browser, type Page, type WebSocketRoute } from '@playwright/test';
-import { IDENTITY, pageErrors, proxyUrl, shot } from './hub';
+import { IDENTITY, pageErrors, proxyUrl, shot, watch } from './hub';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -23,13 +23,10 @@ interface Hl {
 }
 
 /** A page whose hub socket the test can speak into, as the hub does. */
-async function openWithHubSocket(browser: Browser, role: 'viewer' | 'admin', path: string): Promise<{ page: Page; hub: () => WebSocketRoute }> {
+async function openWithHubSocket(browser: Browser, role: 'viewer' | 'family' | 'admin', path: string): Promise<{ page: Page; hub: () => WebSocketRoute }> {
   const ctx = await browser.newContext({ baseURL: proxyUrl(role), viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
-  page.on('pageerror', (err) => pageErrors.push(`${path}: ${err.message}`));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error' && !/Failed to load resource/.test(msg.text())) pageErrors.push(`${path}: console: ${msg.text()}`);
-  });
+  await watch(page, path); // script errors, console errors and CSP violations
   let route: WebSocketRoute | null = null;
   await page.routeWebSocket(/\/api\/v1\/ws$/, (ws) => {
     const server = ws.connectToServer();
@@ -66,7 +63,8 @@ test('green for a doorbell press and for immediate movement, light yellow for a 
   await setCameras(request, (cams) => {
     for (const c of cams) if (c.id === 'doorbell') c.type = 'doorbell';
   });
-  const { page, hub } = await openWithHubSocket(browser, 'viewer', '/');
+  // family: the tile's "Refresh snapshot" button (family and admin) is what the end of this test taps.
+  const { page, hub } = await openWithHubSocket(browser, 'family', '/');
   await expect(page.getByTestId(/^tile-/)).toHaveCount(4);
   const front = page.getByTestId('tile-front');
   const side = page.getByTestId('tile-side');

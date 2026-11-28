@@ -25,7 +25,14 @@ toasts, sound, unread count, the dashboard tile highlight, the Alerts settings p
 | Settings > Alerts (`/settings/alerts`) | Detector status and the hourly send count (a warning when label rules exist but the detector is unavailable); **targets** (add with a service form that builds the Apprise address in the browser, "Send test", replace address, turn off, remove); **rules** (name, cameras, labels, time windows, cooldowns, tell the app and/or targets, which targets, title and message templates with the allowed names, "Person at any camera" template); **snooze** (all, one camera or one rule; 30 min, 1 h, 4 h, clear). | admins |
 | Settings, other tabs | All settings (`/settings/config`): configuration editor generated from the hub's JSON Schema, with history and going back to a version; Displays (add, new key, remove, send a command); Secrets (names only; set and delete). | admins |
 
-Viewers do not see admin controls. The hub enforces the roles anyway.
+Roles (2026-11-28, `kents_plan_v02.md` 2.2): `viewer < family < admin`, mirrored in `lib/roles.ts` (`NEEDS`,
+`can`, `atLeast`) and offered by the session as `can('pin')` and the `<Can what="pin">` wrapper (`AdminOnly` stays).
+Family members also get "Refresh snapshot", Pin, Export, talk in live view and **Snooze** in the bell menu (all alerts,
+1 or 4 hours); delete and Settings stay for admins. Settings > **People** (admins) lists `system.people` (display name,
+id, sign-in names, role; add, edit, remove with the hub's checks mirrored in the page); System > **Activity** (admins)
+shows the hub's audit log (`GET /audit`) with Who and What filters and "Older". Names from People replace sign-in
+names in the header, "Reviewed by" and the snoozes. Everything hidden is also refused by the hub (403
+`family_required`, `admin_required`); a change from another origin gets 403 `bad_origin`.
 
 ### Times
 
@@ -271,7 +278,13 @@ tooltip, the Health card through the shield's link, a quiet health notice played
 whose toast shows text first and then the picture once `event_updated` `stills` arrives (the press's event answered
 by the test with a real still from the hub; screenshots 40 to 44). The global setup switches health alerts off
 (`system.health.enabled`): their first round, a minute after the start, would otherwise land on whatever page and
-target a test has open (the hub's alert logic is tested in `hub/tests/test_health.py`). Screenshots go to `_e2e/shots/` (or
+target a test has open (the hub's alert logic is tested in `hub/tests/test_health.py`). `e2e/roles.spec.ts` covers the roles and the hub's defences: the security headers on every kind
+of answer, a family member (snapshot, bell-menu snooze, pin, export button; delete and the audit log refused by the
+hub), a viewer (none of these offered, and each refused by the hub when asked from the page), a page on another origin
+whose request through the admin's proxy the hub refuses (and logs), and People plus Activity (screenshots 50 to 55).
+A third proxy (port 18793) signs in as family; the proxies keep the browser's `Host`, as Pangolin does, for the Origin
+rule. Every page runs under the hub's Content-Security-Policy: `e2e/hub.ts` `watch()` turns each
+`securitypolicyviolation`, script error and console error into a failure. Screenshots go to `_e2e/shots/` (or
 `E2E_SHOTS`). The teardown stops the hub. Clip playback needs H.264: run with `E2E_CHANNEL=msedge` (or chrome).
 
 ## Layout

@@ -6,7 +6,7 @@
 // Screenshots 37 to 39.
 
 import { expect, test, type APIRequestContext, type Page, type WebSocketRoute } from '@playwright/test';
-import { IDENTITY, pageErrors, proxyUrl, shot } from './hub';
+import { IDENTITY, pageErrors, proxyUrl, shot, watch } from './hub';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } });
@@ -42,7 +42,7 @@ test('Settings > Cameras: a camera gets its own talk loudness beside its highlig
   const cam = await front(request);
   const ctx = await browser.newContext({ baseURL: proxyUrl('admin'), viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
-  page.on('pageerror', (err) => pageErrors.push(`/settings: ${err.message}`));
+  await watch(page, '/settings');
   await page.goto('/settings');
   const row = page.getByTestId(`talk-gain-${cam.id}`);
   await expect(row).toBeVisible();
@@ -75,10 +75,7 @@ test('Settings > Cameras: a camera gets its own talk loudness beside its highlig
 async function openLiveAsAdmin(browser: import('@playwright/test').Browser): Promise<{ page: Page; talk: () => WebSocketRoute; said: string[] }> {
   const ctx = await browser.newContext({ baseURL: proxyUrl('admin'), viewport: { width: 1280, height: 900 }, permissions: ['microphone'] });
   const page = await ctx.newPage();
-  page.on('pageerror', (err) => pageErrors.push(`/: ${err.message}`));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error' && !/Failed to load resource/.test(msg.text())) pageErrors.push(`/: console: ${msg.text()}`);
-  });
+  await watch(page, '/');
   let hubSocket: WebSocketRoute | null = null;
   await page.routeWebSocket(/\/api\/v1\/ws$/, (ws) => {
     const server = ws.connectToServer();
@@ -168,10 +165,11 @@ test('live view: an admin tries a loudness for the next unmute, then saves it fo
   await page.context().close();
 });
 
-test('a viewer sees no loudness control', async ({ browser }) => {
-  const ctx = await browser.newContext({ baseURL: proxyUrl('viewer'), viewport: { width: 1280, height: 900 }, permissions: ['microphone'] });
+// Talking needs the family role (kents_plan_v02 2.2); the loudness control is for admins only.
+test('a family member talks but sees no loudness control', async ({ browser }) => {
+  const ctx = await browser.newContext({ baseURL: proxyUrl('family'), viewport: { width: 1280, height: 900 }, permissions: ['microphone'] });
   const page = await ctx.newPage();
-  page.on('pageerror', (err) => pageErrors.push(`/ (viewer): ${err.message}`));
+  await watch(page, '/ (family)');
   let talk: WebSocketRoute | null = null;
   await page.routeWebSocket(/\/api\/v1\/live\/[^/]+\/ts$/, () => undefined);
   await page.routeWebSocket(/\/api\/v1\/live\/[^/]+\/talk$/, (ws) => {
@@ -189,7 +187,7 @@ test('a viewer sees no loudness control', async ({ browser }) => {
   const dialog = page.getByRole('dialog', { name: 'Live view: Front' });
   await dialog.getByRole('button', { name: '🎙 Use microphone' }).click();
   await expect.poll(() => (talk ? 1 : 0)).toBe(1);
-  talk!.send(JSON.stringify({ t: 'talk', state: 'muted' })); // what talk.py says to a viewer
+  talk!.send(JSON.stringify({ t: 'talk', state: 'muted' })); // what talk.py says to a non-admin
   await expect(dialog.getByRole('button', { name: '🎙 Unmute mic' })).toBeVisible();
   await expect(dialog.getByRole('slider')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Save for this camera' })).toHaveCount(0);

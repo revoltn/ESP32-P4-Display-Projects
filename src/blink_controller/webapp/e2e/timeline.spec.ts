@@ -5,7 +5,7 @@
 
 import { join } from 'node:path';
 import { expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from '@playwright/test';
-import { addClipToCard, IDENTITY, pageErrors, proxyUrl, runSimulator, shot, state, uv } from './hub';
+import { addClipToCard, IDENTITY, pageErrors, proxyUrl, runSimulator, shot, state, uv, watch } from './hub';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -28,10 +28,7 @@ test.beforeAll(() => {
 async function open(browser: Browser, role: 'viewer' | 'admin', path: string, options: BrowserContextOptions = DESKTOP): Promise<Page> {
   const ctx = await browser.newContext({ ...options, baseURL: proxyUrl(role) });
   const page = await ctx.newPage();
-  page.on('pageerror', (err) => pageErrors.push(`${path}: ${err.message}`));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error' && !/Failed to load resource/.test(msg.text())) pageErrors.push(`${path}: console: ${msg.text()}`);
-  });
+  await watch(page, path); // script errors, console errors and CSP violations
   // Long main-thread tasks while the page is used: the timeline must stay smooth with this many bars.
   await page.addInitScript(() => {
     const w = window as unknown as { __long: number[] };
@@ -322,7 +319,7 @@ test('export: the dialog counts the clips; the ZIP holds the clips, export.csv w
   await expect(dialog.getByText(/The download has started/)).toBeVisible();
 
   const log = (await (await request.get('/api/v1/events?kind=system&limit=20', { headers: IDENTITY.admin })).json()) as { events: { code: string; message: string }[] };
-  expect(log.events.find((e) => e.code === 'export')?.message).toMatch(new RegExp(`^alex exported ${clips} clips`));
+  expect(log.events.find((e) => e.code === 'export')?.message).toMatch(new RegExp(`^Alex exported ${clips} clips`)); // the display name (Remote-Name or system.people), 2026-11-28
   await page.context().close();
 });
 

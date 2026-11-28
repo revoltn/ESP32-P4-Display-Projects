@@ -121,7 +121,8 @@ paths:
     post:
       tags:
       - cameras
-      summary: Ask Blink for a fresh snapshot (wakes the camera). 503 while no Blink client is configured
+      summary: Ask Blink for a fresh snapshot (wakes the camera; family and admin). 503 while no Blink client is
+        configured
       operationId: camera_refresh_api_v1_cameras__camera_id__still_refresh_post
       parameters:
       - name: camera_id
@@ -355,7 +356,8 @@ paths:
     get:
       tags:
       - export
-      summary: 'What an export of a range would hold: the files with sizes and hashes, totals, the cap (admin)'
+      summary: 'What an export of a range would hold: the files with sizes and hashes, totals, the cap (family and
+        admin)'
       operationId: export_plan_api_v1_export_plan_get
       parameters:
       - name: from
@@ -425,7 +427,8 @@ paths:
     get:
       tags:
       - export
-      summary: The export as one ZIP, streamed (stored, ZIP64, no temporary file). Same query as /export/plan (admin)
+      summary: The export as one ZIP, streamed (stored, ZIP64, no temporary file). Same query as /export/plan (family
+        and admin)
       operationId: export_zip_api_v1_export_zip_get
       parameters:
       - name: from
@@ -486,7 +489,7 @@ paths:
     post:
       tags:
       - export
-      summary: The web app reports a folder export (written by the browser) for the hub's log (admin)
+      summary: The web app reports a folder export (written by the browser) for the hub's log (family and admin)
       operationId: export_log_api_v1_export_log_post
       requestBody:
         content:
@@ -564,7 +567,7 @@ paths:
     patch:
       tags:
       - events
-      summary: Pin or unpin (admin); mark reviewed or not (any role)
+      summary: Pin or unpin (family and admin); mark reviewed or not (any role)
       operationId: event_patch_api_v1_events__event_id__patch
       parameters:
       - name: event_id
@@ -800,6 +803,86 @@ paths:
                 additionalProperties: true
                 type: object
                 title: Response Retention Sweep Api V1 Retention Sweep Post
+  /api/v1/audit:
+    get:
+      tags:
+      - system
+      summary: 'The audit log, newest first: sign-ins, role changes and every change made through this API (admin)'
+      operationId: audit_list_api_v1_audit_get
+      parameters:
+      - name: user
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Only this sign-in name.
+          title: User
+        description: Only this sign-in name.
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Only these actions, comma-separated (e.g. sign_in,config_patch).
+          title: Action
+        description: Only these actions, comma-separated (e.g. sign_in,config_patch).
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'From, inclusive: epoch seconds or ISO 8601.'
+          title: From
+        description: 'From, inclusive: epoch seconds or ISO 8601.'
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: To, exclusive.
+          title: To
+        description: To, exclusive.
+      - name: before
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+          description: next from the previous page.
+          title: Before
+        description: next from the previous page.
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/alerts:
     get:
       tags:
@@ -885,7 +968,7 @@ paths:
     post:
       tags:
       - alerts
-      summary: 'Hold alerts back for a while: all, one camera or one rule (any role)'
+      summary: 'Hold alerts back for a while: all, one camera or one rule (family and admin)'
       operationId: alerts_snooze_api_v1_alerts_snooze_post
       requestBody:
         content:
@@ -912,7 +995,7 @@ paths:
     delete:
       tags:
       - alerts
-      summary: End a snooze early (any role)
+      summary: End a snooze early (family and admin)
       operationId: alerts_unsnooze_api_v1_alerts_snooze__scope__delete
       parameters:
       - name: scope
@@ -1573,6 +1656,102 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
+    AuditPage:
+      properties:
+        rows:
+          items:
+            $ref: '#/components/schemas/AuditRow'
+          type: array
+          title: Rows
+        next:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Next
+          description: Pass as before= for the next (older) page; null at the end.
+        users:
+          items:
+            type: string
+          type: array
+          title: Users
+          description: Every user in the log, for the filter.
+        actions:
+          items:
+            type: string
+          type: array
+          title: Actions
+          description: Every action in the log, for the filter.
+        keep_days:
+          type: integer
+          title: Keep Days
+          description: Rows older than this are pruned by the retention sweep.
+      type: object
+      required:
+      - rows
+      - next
+      - users
+      - actions
+      - keep_days
+      title: AuditPage
+    AuditRow:
+      properties:
+        id:
+          type: integer
+          title: Id
+        ts:
+          type: number
+          title: Ts
+          description: Epoch seconds.
+        user:
+          type: string
+          title: User
+          description: The sign-in name as the proxy sent it; break-glass for the local admin.
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+          description: That person's display name from system.people, when listed.
+        role:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Role
+        ip:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Ip
+          description: The client as the trusted proxy reported it (X-Forwarded-For), else the peer. Never used
+            for trust.
+        action:
+          type: string
+          title: Action
+          description: sign_in, role_changed, or the route's action, e.g. event_delete, config_patch, talk_start.
+        target:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Target
+          description: 'What it was done to: an event, camera, display, secret name, live session, ...'
+        detail:
+          additionalProperties: true
+          type: object
+          title: Detail
+          description: method, path, status, needs (the role the route asks for), refused, and the route's own fields.
+            Never a secret value.
+      type: object
+      required:
+      - id
+      - ts
+      - user
+      - name
+      - role
+      - ip
+      - action
+      - target
+      - detail
+      title: AuditRow
     DeviceCmd:
       properties:
         op:
@@ -1595,7 +1774,7 @@ components:
           - type: boolean
           - type: 'null'
           title: Pinned
-          description: Admin only. A pinned event is never deleted by retention.
+          description: Family and admin. A pinned event is never deleted by retention.
         reviewed:
           anyOf:
           - type: boolean
@@ -1913,11 +2092,19 @@ components:
           type: string
           enum:
           - admin
+          - family
           - viewer
           title: Role
         break_glass:
           type: boolean
           title: Break Glass
+        person:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Person
+          description: The system.people id when the sign-in name is listed there; name is then that person's display
+            name.
         timezone:
           type: string
           title: Timezone
@@ -2206,6 +2393,8 @@ x-identity-headers:
   rules:
   - 'No Remote-User and no Remote-Email: 401 no_identity'
   - 'No recognised role: 403 no_role (webapp.default_role is ''none'')'
+  - 'Roles, ordered: viewer < family < admin. A route for a higher role answers 403 <role>_required'
+  - 'POST, PUT, PATCH, DELETE and WebSocket upgrades from another origin: 403 bad_origin (websec.py)'
   - 'A repeated identity header: 401 ambiguous_identity'
   - Names match exactly in the hyphenated form; Remote_User and the like are ignored
 x-websockets:
@@ -2224,11 +2413,12 @@ x-websockets:
     client_to_server: null
     server_to_client: null
   /api/v1/live/{sid}/talk:
-    description: 'EXPERIMENTAL talk to the camera, offered when POST /live answered talk: true. One talker per live
-      view (a second gets state error, reason talk_busy, then close 1008). The microphone starts muted and nothing
-      goes to Blink until the client sends {"t":"mic","on":true} while the picture is streaming. Binary messages
-      are PCM, 16 kHz mono s16le, 20 ms (640 bytes) each, used only while the microphone is on; {"t":"mic","on":false}
-      mutes it. The hub answers with {"t":"talk","state":"muted"|"arming"|"live"|"error","reason"?,"detail"?,"camera_answered"?}.
+    description: 'EXPERIMENTAL talk to the camera, offered when POST /live answered talk: true (family and admin;
+      a viewer''s upgrade is refused, 1008 family_required, and POST /live answers talk: false to a viewer). One
+      talker per live view (a second gets state error, reason talk_busy, then close 1008). The microphone starts
+      muted and nothing goes to Blink until the client sends {"t":"mic","on":true} while the picture is streaming.
+      Binary messages are PCM, 16 kHz mono s16le, 20 ms (640 bytes) each, used only while the microphone is on;
+      {"t":"mic","on":false} mutes it. The hub answers with {"t":"talk","state":"muted"|"arming"|"live"|"error","reason"?,"detail"?,"camera_answered"?}.
       The hub encodes AAC-LC (louder by system.live.talk_gain_db or the camera''s talk_gain_db) and sends it on
       the live view''s relay connection with the uplink variant pts90k, heard at a Blink Video Doorbell on 2026-11-28.
       Admins only: the first message lists the uplink variants (variants, variant) and the camera''s loudness (gain,

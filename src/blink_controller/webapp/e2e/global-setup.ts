@@ -50,6 +50,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const devicePort = Number(process.env.E2E_DEVICE_PORT ?? 18780);
   const viewerProxyPort = webPort + 10;
   const adminProxyPort = webPort + 11;
+  const familyProxyPort = webPort + 12;
   const deviceId = 'display-1';
   const deviceKey = `e2e-${Math.random().toString(36).slice(2, 12)}`;
 
@@ -81,7 +82,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   if (!hub.pid) throw new Error('could not start the hub');
   hub.unref();
 
-  const s: E2EState = { runDir, cardDir, shotsDir, webPort, devicePort, viewerProxyPort, adminProxyPort, deviceId, deviceKey, hubPid: hub.pid, manifest };
+  const s: E2EState = { runDir, cardDir, shotsDir, webPort, devicePort, viewerProxyPort, adminProxyPort, familyProxyPort, deviceId, deviceKey, hubPid: hub.pid, manifest };
   writeFileSync(STATE_FILE, JSON.stringify(s, null, 2));
   await waitHealthy(`http://127.0.0.1:${webPort}/healthz`, 90_000);
 
@@ -89,17 +90,21 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const proxies = [
     await startProxy(viewerProxyPort, webPort, IDENTITY.viewer),
     await startProxy(adminProxyPort, webPort, IDENTITY.admin),
+    await startProxy(familyProxyPort, webPort, IDENTITY.family),
   ];
 
   // The health watch's first round (a minute after the start) would announce this hub's real problems (no detection
   // model, no Blink) on every open page and target, at a moment that depends on how fast the run is. Its alerts are
   // tested in hub/tests/test_health.py; here the pages read GET /health and the tests play the `health` message.
-  const cfgUrl = `http://127.0.0.1:${adminProxyPort}/api/v1/config`;
+  // Node's fetch sends Sec-Fetch-Mode, so the hub's Origin rule (websec.py) treats it as a browser: it names the
+  // admin proxy's own address as its Origin, as the app's page would (the proxy keeps Host).
+  const adminOrigin = `http://127.0.0.1:${adminProxyPort}`;
+  const cfgUrl = `${adminOrigin}/api/v1/config`;
   const cfg = await fetch(cfgUrl);
   const etag = cfg.headers.get('etag') ?? '';
   const off = await fetch(cfgUrl, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', 'If-Match': etag },
+    headers: { 'Content-Type': 'application/json', 'If-Match': etag, Origin: adminOrigin },
     body: JSON.stringify({ system: { health: { enabled: false } } }),
   });
   if (!off.ok) throw new Error(`could not switch health alerts off: HTTP ${off.status}`);

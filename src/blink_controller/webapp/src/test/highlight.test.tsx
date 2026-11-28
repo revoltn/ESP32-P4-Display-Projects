@@ -292,7 +292,7 @@ describe('a doorbell press on the dashboard', () => {
 describe('ending it by hand', () => {
   async function withHighlight() {
     const hub = hubWith(CAMS());
-    const r = renderApp('/', hub, me('viewer'));
+    const r = renderApp('/', hub, me('family')); // family: the tile's snapshot button is the thing clicked
     await ready(r.live);
     send(r.live, motionMsg());
     expect(within(front()).getByTestId('tile-hl-border')).toBeInTheDocument();

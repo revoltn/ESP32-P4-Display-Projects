@@ -2,10 +2,10 @@ import type { AlertRecord, AlertRuleCfg, AlertsState, Camera, ConfigBody, HubEve
 
 export const BNE = 'Australia/Brisbane';
 
-export function me(role: 'admin' | 'viewer', overrides: Partial<Me> = {}): Me {
+export function me(role: 'admin' | 'family' | 'viewer', overrides: Partial<Me> = {}): Me {
   return {
-    user: role === 'admin' ? 'alex' : 'kim',
-    name: role === 'admin' ? 'Alex' : 'Kim',
+    user: role === 'admin' ? 'alex' : role === 'family' ? 'fay' : 'kim',
+    name: role === 'admin' ? 'Alex' : role === 'family' ? 'Fay' : 'Kim',
     email: null,
     role,
     break_glass: false,

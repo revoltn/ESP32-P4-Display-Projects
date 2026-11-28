@@ -1,8 +1,11 @@
 """The web listener: what the web app calls, behind the reverse proxy (technical approach 5.11, 6).
 
 Every request and WebSocket upgrade on this listener passes ``ProxyAuth`` first: default deny.
-Roles: ``viewer`` may watch, browse, mark events reviewed and ask for a snapshot; ``admin`` may do
-everything (FR-WEB-03).
+Roles, ordered (kents_plan_v02 2.2): ``viewer`` may watch, browse, play clips, open live view and
+mark events reviewed; ``family`` also snoozes, asks for a snapshot, pins, exports and talks; ``admin``
+may do everything (FR-WEB-03). Each route names its lowest role with one ``access.Require``
+dependency (``User``/``Viewer``, ``Family``, ``Admin``); ``check_routes`` refuses to build the app
+when one has none. Security headers and the Origin rule: websec.py. Audit: access.py, audit.py.
 
 ``contract/web-api.openapi.yaml`` is generated from this file.
 """
@@ -25,16 +28,18 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocket
 
-from . import API_PREFIX, __version__, messages, tzrule
+from . import API_PREFIX, __version__, messages, tzrule, websec
+from . import audit as audit_store
+from .access import Admin, Family, Require, Trail, Viewer, bind_trail, check_routes, demand, note, unbind_trail
 from .api_common import (
     ApiError, api_error_handler, camera_list, error_response, etag_listed, quote_etag, run_socket, single_etag,
     still_response, validation_handler,
 )
 from .api_device import request_snapshot
-from .auth import AuthError, WebUser, identify
+from .auth import AuthError, WebUser, find_person, identify, role_rank
 from .blink import BlinkUnavailable
 from .config import ConfigConflict, ConfigInvalid
 from .config_models import DEVICE_ID_PATTERN, ConfigDoc
@@ -51,13 +56,31 @@ log = logging.getLogger(__name__)
 OPEN_PATHS = frozenset({"/healthz"})
 
 
+def client_ip(peer: str | None, headers: Headers, user: WebUser) -> str | None:
+    """For the audit log only, never for trust: the client as the trusted proxy reported it (the last
+    X-Forwarded-For entry, which the proxy itself appended), else the peer."""
+    if user.break_glass:
+        return peer
+    forwarded = headers.get("x-forwarded-for")
+    if forwarded:
+        last = forwarded.split(",")[-1].strip()
+        if last:
+            return last[:64]
+    return (headers.get("x-real-ip") or "").strip()[:64] or peer
+
+
 class ProxyAuth:
-    """ASGI middleware: nothing on the web listener is reachable without an identity and a role."""
+    """ASGI middleware: nothing on the web listener is reachable without an identity and a role.
+
+    Then, in this order: the Origin rule (websec.py), the sign-in record and the request's audit
+    trail (access.py), which is written when the answer starts.
+    """
 
     def __init__(self, app: ASGIApp, hub: Hub) -> None:
         self.app = app
         self.hub = hub
         self._reported: set[str] = set()  # untrusted peers already logged once
+        self._origins: set[str] = set()  # refused origins already logged once
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket") or (scope["type"] == "http" and scope["path"] in OPEN_PATHS):
@@ -65,13 +88,15 @@ class ProxyAuth:
             return
         client = scope.get("client")
         peer = client[0] if client else None
+        headers = Headers(scope=scope)
         try:
             user = identify(
                 peer=peer,
-                headers=Headers(scope=scope),
+                headers=headers,
                 webapp=self.hub.config.doc.webapp,
                 extra_trusted=self.hub.trusted_proxies_extra(),
                 break_glass_token=self.hub.settings.break_glass_token,
+                people=self.hub.config.doc.system.people,
             )
         except AuthError as exc:
             if exc.code == "untrusted_peer" and peer not in self._reported and len(self._reported) < 64:
@@ -83,8 +108,53 @@ class ProxyAuth:
                 return
             await error_response(exc.status, exc.code, exc.detail)(scope, receive, send)
             return
-        scope.setdefault("state", {})["user"] = user
-        await self.app(scope, receive, send)
+        webapp = self.hub.config.doc.webapp
+        websocket = scope["type"] == "websocket"
+        allowed, origin = websec.check_origin(scope.get("method", "GET"), headers, public_url=webapp.public_url,
+                                              allowed=webapp.allowed_origins, websocket=websocket)
+        if not allowed:
+            key = str(origin)
+            if key not in self._origins and len(self._origins) < 64:
+                self._origins.add(key)
+                log.warning("web listener: refused a %s from the origin %s (not this app's address; see webapp.public_url "
+                            "and webapp.allowed_origins)", "WebSocket" if websocket else scope.get("method"), key)
+            if websocket:
+                await send({"type": "websocket.close", "code": 1008, "reason": "bad_origin"})
+                return
+            await error_response(403, "bad_origin", "this request did not come from this app's own pages")(scope, receive, send)
+            return
+        ip = client_ip(peer, headers, user)
+        state = scope.setdefault("state", {})
+        state["user"] = user
+        trail = Trail(user=user, ip=ip, peer=peer, method="WS" if websocket else scope.get("method", "GET"), path=scope["path"])
+        state["audit"] = trail
+        seen = {k: v for k, v in (("name", user.name), ("peer", peer if peer != ip else None),
+                                  ("via", "break_glass" if user.break_glass else None)) if v}
+        self.hub.audit.seen(user=user.user, role=user.role, ip=ip, detail=seen)
+
+        async def tracked(message: Message) -> None:
+            kind = message["type"]
+            if kind == "http.response.start":
+                trail.status = message["status"]
+                trail.fallback(scope.get("route"))
+                trail.record(self.hub.audit)
+            elif kind == "websocket.accept":
+                trail.status = 101
+                trail.record(self.hub.audit)
+            elif kind == "websocket.close" and trail.status is None:
+                trail.status = 403  # closed before it opened: the handshake is refused
+            await send(message)
+
+        token = bind_trail(trail)
+        try:
+            await self.app(scope, receive, tracked)
+        finally:
+            unbind_trail(token)
+            if not trail.written:
+                if trail.status is None:
+                    trail.status = 500
+                trail.fallback(scope.get("route"))
+                trail.record(self.hub.audit)
 
 
 # ---- bodies -----------------------------------------------------------------------------------------
@@ -94,8 +164,9 @@ class Me(BaseModel):
     user: str
     name: str | None
     email: str | None
-    role: Literal["admin", "viewer"]
+    role: Literal["admin", "family", "viewer"]
     break_glass: bool
+    person: str | None = Field(default=None, description="The system.people id when the sign-in name is listed there; name is then that person's display name.")
     timezone: str
     public_url: str
     hub_version: str
@@ -106,6 +177,26 @@ class Me(BaseModel):
         description="system.live.doorbell_s, for every role: seconds a live view opened by a doorbell press runs before it "
         "closes by itself (GET /config is admin-only).",
     )
+
+
+class AuditRow(BaseModel):
+    id: int
+    ts: float = Field(description="Epoch seconds.")
+    user: str = Field(description="The sign-in name as the proxy sent it; break-glass for the local admin.")
+    name: str | None = Field(description="That person's display name from system.people, when listed.")
+    role: str | None
+    ip: str | None = Field(description="The client as the trusted proxy reported it (X-Forwarded-For), else the peer. Never used for trust.")
+    action: str = Field(description="sign_in, role_changed, or the route's action, e.g. event_delete, config_patch, talk_start.")
+    target: str | None = Field(description="What it was done to: an event, camera, display, secret name, live session, ...")
+    detail: dict[str, Any] = Field(description="method, path, status, needs (the role the route asks for), refused, and the route's own fields. Never a secret value.")
+
+
+class AuditPage(BaseModel):
+    rows: list[AuditRow]
+    next: int | None = Field(description="Pass as before= for the next (older) page; null at the end.")
+    users: list[str] = Field(description="Every user in the log, for the filter.")
+    actions: list[str] = Field(description="Every action in the log, for the filter.")
+    keep_days: int = Field(description="Rows older than this are pruned by the retention sweep.")
 
 
 class TimelineLabel(BaseModel):
@@ -204,7 +295,7 @@ class ExportLog(BaseModel):
 class EventPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    pinned: bool | None = Field(default=None, description="Admin only. A pinned event is never deleted by retention.")
+    pinned: bool | None = Field(default=None, description="Family and admin. A pinned event is never deleted by retention.")
     reviewed: bool | None = Field(default=None, description="Adds or removes the caller in reviewed_by.")
 
 
@@ -259,6 +350,19 @@ class LiveOpen(BaseModel):
     camera: str = Field(max_length=64, description="A camera id from GET /cameras.")
 
 
+def changed_sections(patch: Any) -> list[str]:
+    """Which parts of the configuration a merge patch touches, for the audit log (names only, no values)."""
+    if not isinstance(patch, dict):
+        return ["(whole document)"]
+    out: list[str] = []
+    for key, value in patch.items():
+        if isinstance(value, dict) and value and key in ("system", "webapp", "esp_devices"):
+            out += [f"{key}.{sub}" for sub in value]
+        else:
+            out.append(str(key))
+    return sorted(out)[:50]
+
+
 def _parse_time(value: str | None, name: str) -> float | None:
     if value is None or value == "":
         return None
@@ -275,28 +379,13 @@ def _parse_time(value: str | None, name: str) -> float | None:
     return parsed.timestamp()
 
 
-def current_user(request: Request) -> WebUser:
-    return request.state.user
-
-
-def admin_user(request: Request) -> WebUser:
-    user: WebUser = request.state.user
-    if not user.is_admin:
-        raise ApiError(403, "admin_required", "this needs the admin role")
-    return user
-
-
-def export_user(request: Request) -> WebUser:
-    """Who may export: export.EXPORT_ROLES, the one place to widen it (the family role, when it exists)."""
-    user: WebUser = request.state.user
-    if not exporter.can_export(user.role):
-        raise ApiError(403, "export_not_allowed", "exporting needs the admin role")
-    return user
-
-
-User = Annotated[WebUser, Depends(current_user)]
-Admin = Annotated[WebUser, Depends(admin_user)]
-Exporter = Annotated[WebUser, Depends(export_user)]
+# Every route declares its lowest allowed role with one of these (access.py): Viewer (= User), Family, Admin.
+User = Viewer
+# Who may export: export.EXPORT_ROLES, the one place to change it. The ZIP is a GET, so it asks for its audit row.
+EXPORT_MIN_ROLE = min(exporter.EXPORT_ROLES, key=role_rank)
+Exporter = Annotated[WebUser, Depends(Require(EXPORT_MIN_ROLE, code="export_not_allowed"))]
+ZipExporter = Annotated[WebUser, Depends(Require(EXPORT_MIN_ROLE, code="export_not_allowed", action="export_zip", audit=True))]
+Talker = Annotated[WebUser, Depends(Require("family", action="talk_start", audit=True))]
 ExportFrom = Annotated[str | None, Query(alias="from", description="Start, inclusive: epoch seconds or ISO 8601.")]
 ExportTo = Annotated[str | None, Query(description="End, exclusive. At most 31 days after from.")]
 ExportCameras = Annotated[list[str] | None, Query(description="Camera ids; repeat or comma-separate. Default: the cameras shown on the dashboard.")]
@@ -325,7 +414,8 @@ WEB_WS = {
     },
     f"{API_PREFIX}/live/{{sid}}/talk": {
         "description": (
-            "EXPERIMENTAL talk to the camera, offered when POST /live answered talk: true. One talker per "
+            "EXPERIMENTAL talk to the camera, offered when POST /live answered talk: true (family and admin; a viewer's "
+            "upgrade is refused, 1008 family_required, and POST /live answers talk: false to a viewer). One talker per "
             "live view (a second gets state error, reason talk_busy, then close 1008). The microphone starts "
             "muted and nothing goes to Blink until the client sends {\"t\":\"mic\",\"on\":true} while the "
             "picture is streaming. Binary messages are PCM, 16 kHz mono s16le, 20 ms (640 bytes) each, used "
@@ -353,6 +443,8 @@ def _web_openapi(app: FastAPI) -> dict[str, Any]:
         "rules": [
             "No Remote-User and no Remote-Email: 401 no_identity",
             "No recognised role: 403 no_role (webapp.default_role is 'none')",
+            "Roles, ordered: viewer < family < admin. A route for a higher role answers 403 <role>_required",
+            "POST, PUT, PATCH, DELETE and WebSocket upgrades from another origin: 403 bad_origin (websec.py)",
             "A repeated identity header: 401 ambiguous_identity",
             "Names match exactly in the hyphenated form; Remote_User and the like are ignored",
         ],
@@ -377,19 +469,34 @@ def create_web_app(hub: Hub) -> FastAPI:
     app.add_exception_handler(ApiError, api_error_handler)
     app.add_exception_handler(RequestValidationError, validation_handler(422))
     app.add_middleware(ProxyAuth, hub=hub)
+    # Added last, so it is the outermost: its headers reach every answer, the gate's refusals included.
+    app.add_middleware(websec.SecurityHeaders, public_url=lambda: hub.config.doc.webapp.public_url)
     app.state.hub = hub
     app.openapi = lambda: _web_openapi(app)  # type: ignore[method-assign]
 
     P = API_PREFIX
 
+    def display_name(login: str | None) -> str | None:
+        """A sign-in name as people read it: the system.people display name, else the name itself."""
+        if not login:
+            return login
+        person = find_person(hub.config.doc.system.people, login, None)
+        return person.name if person is not None else login
+
+    def with_names(snoozes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [s | {"by_name": display_name(s.get("by"))} for s in snoozes]
+
     def event_json(row, user: WebUser | None = None) -> dict[str, Any]:
         system = hub.config.doc.system
-        return hub.events.to_api(
+        out = hub.events.to_api(
             row, zone=system.timezone,
             retention_days={"alert": system.retention.alert_days, "detection": system.retention.detection_days},
             share_network_path=system.share_network_path,
             user=user.user if user else None, read_before=hub.events.read_before(user.user) if user else 0.0,
         )
+        if isinstance(out.get("reviewed_by"), list):
+            out["reviewed_by_names"] = [display_name(u) for u in out["reviewed_by"]]
+        return out
 
     def event_row(event_id: str):
         row = hub.events.get_row(event_id)
@@ -407,7 +514,7 @@ def create_web_app(hub: Hub) -> FastAPI:
     async def me(user: User) -> Me:
         doc = hub.config.doc
         return Me(
-            user=user.user, name=user.name, email=user.email, role=user.role, break_glass=user.break_glass,  # type: ignore[arg-type]
+            user=user.user, name=user.name, email=user.email, role=user.role, break_glass=user.break_glass, person=user.person,  # type: ignore[arg-type]
             timezone=doc.system.timezone, public_url=doc.webapp.public_url, hub_version=__version__,
             blink=hub.blink.state, caps=hub.blink.caps, live_doorbell_s=doc.system.live.doorbell_s,
         )
@@ -434,8 +541,8 @@ def create_web_app(hub: Hub) -> FastAPI:
         return await still_response(hub, request, hub.media.latest_still(camera_id), width=w, height=h, fit=fit, rot=0, quality=q, fmt=fmt)
 
     @app.post(f"{P}/cameras/{{camera_id}}/still/refresh", status_code=202, tags=["cameras"],
-              summary="Ask Blink for a fresh snapshot (wakes the camera). 503 while no Blink client is configured")
-    async def camera_refresh(camera_id: str, user: User) -> Response:
+              summary="Ask Blink for a fresh snapshot (wakes the camera; family and admin). 503 while no Blink client is configured")
+    async def camera_refresh(camera_id: str, user: Family) -> Response:
         return await request_snapshot(hub, camera_id)
 
     # ---- events -------------------------------------------------------------------------------------
@@ -536,7 +643,7 @@ def create_web_app(hub: Hub) -> FastAPI:
         return int(hub.config.doc.system.export.max_gb * 1024**3)
 
     @app.get(f"{P}/export/plan", response_model=ExportPlan, tags=["export"],
-             summary="What an export of a range would hold: the files with sizes and hashes, totals, the cap (admin)")
+             summary="What an export of a range would hold: the files with sizes and hashes, totals, the cap (family and admin)")
     async def export_plan(
         user: Exporter, from_: ExportFrom = None, to: ExportTo = None, camera: ExportCameras = None,
         stills: Annotated[bool, Query(description="Add the best still of each clip as a .jpg.")] = False,
@@ -553,17 +660,18 @@ def create_web_app(hub: Hub) -> FastAPI:
         )
 
     @app.get(f"{P}/export.zip", tags=["export"],
-             summary="The export as one ZIP, streamed (stored, ZIP64, no temporary file). Same query as /export/plan (admin)",
+             summary="The export as one ZIP, streamed (stored, ZIP64, no temporary file). Same query as /export/plan (family and admin)",
              responses={200: {"content": {"application/zip": {}}}, 413: {"description": "Bigger than system.export.max_gb"}})
     async def export_zip(
-        user: Exporter, from_: ExportFrom = None, to: ExportTo = None, camera: ExportCameras = None, stills: bool = False,
+        user: ZipExporter, from_: ExportFrom = None, to: ExportTo = None, camera: ExportCameras = None, stills: bool = False,
     ) -> Response:
         plan = await export_plan_for(from_, to, camera, stills)
+        note(target=",".join(plan.cameras), since=plan.since, until=plan.until, clips=plan.clips, bytes=plan.total_bytes, stills=plan.stills)
         if plan.total_bytes > cap_bytes():
             raise ApiError(413, "export_too_big", f"the export would be {plan.total_bytes} bytes; the cap is {cap_bytes()} (system.export.max_gb)")
         hub.events.record_system(
             "export",
-            f"{user.user} exported {plan.clips} clips ({plan.total_bytes // (1024 * 1024)} MB) as a ZIP, "
+            f"{user.label} exported {plan.clips} clips ({plan.total_bytes // (1024 * 1024)} MB) as a ZIP, "
             f"{iso_local(plan.since, plan.zone)} to {iso_local(plan.until, plan.zone)}, cameras {', '.join(plan.cameras)}",
             data={"who": user.user, "via": "zip", "since": plan.since, "until": plan.until, "cameras": plan.cameras,
                   "files": len(plan.items), "clips": plan.clips, "bytes": plan.total_bytes, "stills": plan.stills},
@@ -574,12 +682,14 @@ def create_web_app(hub: Hub) -> FastAPI:
         )
 
     @app.post(f"{P}/export/log", status_code=204, tags=["export"],
-              summary="The web app reports a folder export (written by the browser) for the hub's log (admin)")
+              summary="The web app reports a folder export (written by the browser) for the hub's log (family and admin)")
     async def export_log(body: ExportLog, user: Exporter) -> Response:
         zone = hub.config.doc.system.timezone
+        note(target=",".join(body.cameras), since=body.since, until=body.until, files=body.files, written=body.written,
+             bytes=body.bytes, finished=body.finished)
         hub.events.record_system(
             "export",
-            f"{user.user} exported {body.written} of {body.files} files ({body.bytes // (1024 * 1024)} MB) to a folder"
+            f"{user.label} exported {body.written} of {body.files} files ({body.bytes // (1024 * 1024)} MB) to a folder"
             f"{'' if body.finished else ' (stopped before the end)'}, {iso_local(body.since, zone)} to {iso_local(body.until, zone)}, "
             f"cameras {', '.join(body.cameras)}",
             data={"who": user.user, "via": "folder", **body.model_dump()},
@@ -590,6 +700,7 @@ def create_web_app(hub: Hub) -> FastAPI:
               summary="Count everything up to now (or ?before) as read for the caller; per user, nothing is changed on the events")
     async def events_mark_all_reviewed(user: User, body: MarkAllBody | None = None) -> dict[str, Any]:
         before = body.before if body and body.before is not None else time.time()
+        note(before=before)
         mark = hub.events.mark_all_read(user.user, before)
         return {"read_before": mark, "unread": hub.events.unread_count(user.user), "unread_alerts": hub.events.unread_count(user.user, severity="alert")}
 
@@ -597,12 +708,12 @@ def create_web_app(hub: Hub) -> FastAPI:
     async def event_get(event_id: str, user: User) -> dict[str, Any]:
         return event_json(event_row(event_id), user)
 
-    @app.patch(f"{P}/events/{{event_id}}", tags=["events"], summary="Pin or unpin (admin); mark reviewed or not (any role)")
+    @app.patch(f"{P}/events/{{event_id}}", tags=["events"], summary="Pin or unpin (family and admin); mark reviewed or not (any role)")
     async def event_patch(event_id: str, body: EventPatch, user: User) -> dict[str, Any]:
+        note(**{k: v for k, v in body.model_dump().items() if v is not None})
         event_row(event_id)
         if body.pinned is not None:
-            if not user.is_admin:
-                raise ApiError(403, "admin_required", "pinning needs the admin role")
+            demand(user, "family", "pinning")
             hub.events.set_pinned(event_id, body.pinned)
         if body.reviewed is not None:
             hub.events.set_reviewed(event_id, user.user, body.reviewed)
@@ -610,7 +721,8 @@ def create_web_app(hub: Hub) -> FastAPI:
 
     @app.delete(f"{P}/events/{{event_id}}", status_code=204, tags=["events"], summary="Delete an event with its clip and stills (admin)")
     async def event_delete(event_id: str, user: Admin) -> Response:
-        event_row(event_id)
+        row = event_row(event_id)
+        note(camera=row["camera_id"], kind=row["kind"], at=row["ts"])
         await asyncio.to_thread(hub.retention.delete_event, event_id)
         return Response(status_code=204)
 
@@ -720,7 +832,32 @@ def create_web_app(hub: Hub) -> FastAPI:
 
     @app.post(f"{P}/retention/sweep", tags=["system"], summary="Run the retention sweep now (admin)")
     async def retention_sweep(user: Admin) -> dict[str, Any]:
-        return await asyncio.to_thread(hub.retention.sweep)
+        report = await asyncio.to_thread(hub.retention.sweep)
+        note(by_age=report.get("by_age"), by_size=report.get("by_size"), freed_bytes=report.get("freed_bytes"))
+        return report
+
+    @app.get(f"{P}/audit", response_model=AuditPage, tags=["system"],
+             summary="The audit log, newest first: sign-ins, role changes and every change made through this API (admin)")
+    async def audit_list(
+        user: Admin,
+        who: Annotated[str | None, Query(alias="user", description="Only this sign-in name.")] = None,
+        action: Annotated[str | None, Query(description="Only these actions, comma-separated (e.g. sign_in,config_patch).")] = None,
+        from_: Annotated[str | None, Query(alias="from", description="From, inclusive: epoch seconds or ISO 8601.")] = None,
+        to: Annotated[str | None, Query(description="To, exclusive.")] = None,
+        before: Annotated[int | None, Query(ge=1, description="next from the previous page.")] = None,
+        limit: Annotated[int, Query(ge=1, le=audit_store.PAGE_MAX)] = 100,
+    ) -> AuditPage:
+        rows = await asyncio.to_thread(
+            hub.audit.list, user=who or None, action=action or None, since=_parse_time(from_, "from"),
+            until=_parse_time(to, "to"), before_id=before, limit=limit + 1,
+        )
+        more = len(rows) > limit
+        rows = rows[:limit]
+        return AuditPage(
+            rows=[AuditRow(**r, name=display_name(r["user"]) if r["user"] != "break-glass" else "Local admin (break-glass)") for r in rows],
+            next=rows[-1]["id"] if more and rows else None,
+            users=hub.audit.users(), actions=hub.audit.actions(), keep_days=audit_store.KEEP_DAYS,
+        )
 
     # ---- alerts -------------------------------------------------------------------------------------
 
@@ -758,14 +895,15 @@ def create_web_app(hub: Hub) -> FastAPI:
             "unread": hub.events.unread_count(user.user, severity="alert"),
             "unread_events": hub.events.unread_count(user.user),
             "read_before": hub.events.read_before(user.user),
-            "snoozes": sorted(hub.alerts.active_snoozes(now).values(), key=lambda s: s["scope"]),
+            "snoozes": with_names(sorted(hub.alerts.active_snoozes(now).values(), key=lambda s: s["scope"])),
             "detector": hub.detection.describe(),
             "targets": [{"name": t.name, "enabled": t.enabled, "secret_set": t.secret in names} for t in doc.system.alert_targets],
             "rate": hub.alerts.describe(now),
         }
 
-    @app.post(f"{P}/alerts/snooze", tags=["alerts"], summary="Hold alerts back for a while: all, one camera or one rule (any role)")
-    async def alerts_snooze(body: SnoozeBody, user: User) -> dict[str, Any]:
+    @app.post(f"{P}/alerts/snooze", tags=["alerts"], summary="Hold alerts back for a while: all, one camera or one rule (family and admin)")
+    async def alerts_snooze(body: SnoozeBody, user: Family) -> dict[str, Any]:
+        note(target=body.scope, minutes=body.minutes, until=body.until)
         scope = check_scope(body.scope)
         now = time.time()
         if (body.minutes is None) == (body.until is None):
@@ -774,10 +912,10 @@ def create_web_app(hub: Hub) -> FastAPI:
         if until <= now:
             raise ApiError(422, "bad_snooze", "until is in the past")
         hub.alerts.snooze(scope, until, user.user)
-        return {"snoozes": sorted(hub.alerts.active_snoozes(now).values(), key=lambda s: s["scope"])}
+        return {"snoozes": with_names(sorted(hub.alerts.active_snoozes(now).values(), key=lambda s: s["scope"]))}
 
-    @app.delete(f"{P}/alerts/snooze/{{scope}}", status_code=204, tags=["alerts"], summary="End a snooze early (any role)")
-    async def alerts_unsnooze(scope: str, user: User) -> Response:
+    @app.delete(f"{P}/alerts/snooze/{{scope}}", status_code=204, tags=["alerts"], summary="End a snooze early (family and admin)")
+    async def alerts_unsnooze(scope: str, user: Family) -> Response:
         if not hub.alerts.unsnooze(scope):
             raise ApiError(404, "no_snooze", "that scope is not snoozed")
         return Response(status_code=204)
@@ -791,9 +929,10 @@ def create_web_app(hub: Hub) -> FastAPI:
         if hub.secrets.get(target.secret) is None:
             raise ApiError(409, "secret_missing", f"store the secret '{target.secret}' first (PUT /secrets/{target.secret})")
         ok, error = await hub.notifier.send_text(
-            name, "Test alert from Blink hub", f"This is a test sent by {user.user}. If you can read it, alerts to '{name}' work.",
+            name, "Test alert from Blink hub", f"This is a test sent by {user.label}. If you can read it, alerts to '{name}' work.",
         )
-        hub.events.record_system("alert_test", f"{user.user} sent a test alert to '{name}': {'sent' if ok else 'failed'}", data={"target": name, "ok": ok, "error": error})
+        note(ok=ok)
+        hub.events.record_system("alert_test", f"{user.label} sent a test alert to '{name}': {'sent' if ok else 'failed'}", data={"target": name, "ok": ok, "error": error})
         return {"ok": ok, "error": error}
 
     # ---- displays -----------------------------------------------------------------------------------
@@ -834,7 +973,8 @@ def create_web_app(hub: Hub) -> FastAPI:
             cmd_id = hub.devices.send_cmd(device_id, body.op)
         except LookupError:
             raise ApiError(409, "device_offline", "the display is not connected") from None
-        hub.events.record_system("device_cmd", f"{user.user} sent '{body.op}' to display {device_id}", data={"device": device_id, "op": body.op, "id": cmd_id})
+        note(op=body.op, cmd=cmd_id)
+        hub.events.record_system("device_cmd", f"{user.label} sent '{body.op}' to display {device_id}", data={"device": device_id, "op": body.op, "id": cmd_id})
         return {"id": cmd_id, "op": body.op}
 
     @app.get(f"{P}/devices/{{device_id}}/log", tags=["devices"],
@@ -887,6 +1027,7 @@ def create_web_app(hub: Hub) -> FastAPI:
             patch = await request.json()
         except ValueError:
             raise ApiError(400, "bad_json", "the body is not JSON") from None
+        note(sections=changed_sections(patch), base=expected)
         try:
             hub.config.patch(patch, if_match=expected, actor=user.user)
         except ConfigConflict as exc:
@@ -913,6 +1054,7 @@ def create_web_app(hub: Hub) -> FastAPI:
 
     @app.post(f"{P}/config/rollback/{{version}}", tags=["config"], summary="Make a saved version current again, as a new version (admin)")
     async def config_rollback(version: int, user: Admin) -> Response:
+        note(version=version)
         try:
             hub.config.rollback(version, actor=user.user)
         except KeyError:
@@ -931,8 +1073,8 @@ def create_web_app(hub: Hub) -> FastAPI:
 
     @app.put(f"{P}/secrets/{{name}}", status_code=204, tags=["config"], summary="Store a secret, e.g. an Apprise address (admin). It is never returned")
     async def secret_put(name: Annotated[str, FastApiPath(pattern=r"^[A-Za-z0-9_.-]{1,64}$")], body: SecretValue, user: Admin) -> Response:
-        hub.secrets.set(name, body.value)
-        hub.events.record_system("secret_set", f"{user.user} stored the secret '{name}'", data={"name": name})
+        hub.secrets.set(name, body.value)  # the audit row holds the name (the path) only, never the value
+        hub.events.record_system("secret_set", f"{user.label} stored the secret '{name}'", data={"name": name})
         return Response(status_code=204)
 
     @app.delete(f"{P}/secrets/{{name}}", status_code=204, tags=["config"], summary="Delete a secret (admin)")
@@ -1000,56 +1142,58 @@ def create_web_app(hub: Hub) -> FastAPI:
 
     # ---- live view (M3) -----------------------------------------------------------------------------
 
-    def live_json(session) -> dict[str, Any]:
+    def live_json(session, user: WebUser) -> dict[str, Any]:
         return session.snapshot() | {"camera_name": session.camera_name, "cap_s": int(session.cap_s),
                                      "ts_ws": f"{P}/live/{session.sid}/ts",
-                                     "talk": bool(hub.blink.caps.get("talk")),
+                                     "talk": bool(hub.blink.caps.get("talk")) and user.at_least("family"),
                                      "talk_ws": f"{P}/live/{session.sid}/talk"}
 
     @app.post(f"{P}/live", status_code=201, tags=["live"],
               summary="Start or join a camera's live view (any role); then open ts_ws within 10 s. Refusals carry retry_after_s where waiting helps")
     async def live_start(body: LiveOpen, user: User) -> Response:
+        note(target=body.camera)
         try:
             session = await hub.live.open(body.camera)
         except LiveRefused as exc:
             extra = {"retry_after_s": exc.retry_after_s} if exc.retry_after_s is not None else {}
+            note(refused=exc.reason)
             return error_response(exc.status, exc.reason, exc.detail, **extra)
-        return JSONResponse(live_json(session), status_code=201)
+        note(sid=session.sid)
+        return JSONResponse(live_json(session, user), status_code=201)
 
     @app.get(f"{P}/live/{{sid}}", tags=["live"], summary="A live session's state (also pushed as `live` messages on /ws)")
     async def live_state(sid: str, user: User) -> dict[str, Any]:
         session = hub.live.session(sid)
         if session is None:
             raise ApiError(404, "no_live", "no such live session")
-        return live_json(session)
+        return live_json(session, user)
 
     @app.delete(f"{P}/live/{{sid}}", status_code=204, tags=["live"], summary="Stop watching; the session ends at once unless someone else watches")
     async def live_stop(sid: str, user: User) -> Response:
-        hub.live.end(sid)
+        hub.live.end(sid, user.user)
         return Response(status_code=204)
 
     @app.websocket(f"{P}/live/{{sid}}/ts")
-    async def live_ts(ws: WebSocket, sid: str) -> None:
+    async def live_ts(ws: WebSocket, sid: str, user: User) -> None:
         session = hub.live.session(sid)
         if session is None:
             await ws.close(code=1008, reason="no_live")
             return
-        user = ws.scope.get("state", {}).get("user")
-        await serve_browser(ws, session, getattr(user, "user", "?"))
+        await serve_browser(ws, session, user.user)
 
     @app.websocket(f"{P}/live/{{sid}}/talk")
-    async def live_talk(ws: WebSocket, sid: str) -> None:
+    async def live_talk(ws: WebSocket, sid: str, user: Talker) -> None:
         session = hub.live.session(sid)
         if session is None:
             await ws.close(code=1008, reason="no_live")
             return
-        user = ws.scope.get("state", {}).get("user")
-        await serve_talk(ws, session, getattr(user, "user", "?"))
+        note(camera=session.camera_id)
+        await serve_talk(ws, session, user.user)
 
     # ---- live updates -------------------------------------------------------------------------------
 
     @app.websocket(f"{P}/ws")
-    async def web_ws(ws: WebSocket) -> None:
+    async def web_ws(ws: WebSocket, user: User) -> None:
         await ws.accept()
         sub = hub.bus.subscribe("web")
         try:
@@ -1074,4 +1218,5 @@ def create_web_app(hub: Hub) -> FastAPI:
     elif hub.settings.web_dist:
         log.warning("BLINK_HUB_WEB_DIST=%s has no index.html; serving the API only", hub.settings.web_dist)
 
+    check_routes(app, OPEN_PATHS)  # a route without a declared minimum role stops the hub here (access.py)
     return app

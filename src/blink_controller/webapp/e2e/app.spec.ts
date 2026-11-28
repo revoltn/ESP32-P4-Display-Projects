@@ -56,8 +56,9 @@ test('viewer: the dashboard shows each camera with its latest still', async ({ b
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /Settings/ })).toHaveCount(0);
 
   const front = page.getByTestId('tile-front');
-  await front.getByRole('button', { name: 'Refresh snapshot' }).click();
-  await expect(front.getByText(/Snapshots come from Blink, which is not set up on this hub yet/)).toBeVisible();
+  // Asking Blink for a snapshot is for family and admin (kents_plan_v02 2.2; roles.spec.ts): a viewer is not offered it.
+  await expect(front.getByRole('button', { name: 'Live', exact: true })).toBeVisible();
+  await expect(front.getByRole('button', { name: 'Refresh snapshot' })).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.screenshot({ path: shot('01-dashboard-viewer'), fullPage: true });
 

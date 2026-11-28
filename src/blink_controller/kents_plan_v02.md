@@ -171,6 +171,23 @@ Implementation: `resolve_role` in `auth.py` has a fixed precedence list; add `fa
 two. Routes use a `require(role)` dependency; go through every route in `api_web.py` once and set
 the lowest role allowed. The web app hides what the role cannot do, but the hub is what enforces it.
 
+### 2.3 Built (2026-11-28, plan step 2, hub side; tested against the fakes only, not deployed)
+
+- **Roles:** `viewer < family < admin` as in 2.2. Talk through a camera is `family` (answering the door is the
+  family's use; a guest viewer may not speak through the doorbell); the talk variant and loudness overrides stay
+  admin. Every web route and socket names its lowest role with one `Require` (`hub/blink_hub/access.py`); the hub
+  will not start with a route that has none, and `hub/tests/test_access.py` checks every route against a table.
+- **People:** optional `system.people[]` (id, display name, sign-in names, role), edited on Settings, People; the
+  names show in the header, "reviewed by", snoozes and the audit log. `webapp.users` and the proxy's role header
+  still work; the highest role found wins. `webapp.roles.family` names the proxy's family group.
+- **Origin rule:** changes and live sockets from another site's page are refused (`bad_origin`); `webapp.allowed_origins`
+  for development. **Security headers** on every answer, with a content security policy the whole app runs under.
+- **Audit log:** table `audit`; sign-ins (first request per day), role changes, every change through the web API,
+  exports, talk, break-glass; 180 days; System, Activity (admins); `GET /audit`.
+- **Break-glass:** off unless set; ignored through the proxy; refused with identity headers; always audited.
+- **Review fixes:** a stop of live view no longer ends someone else's view; a still error no longer names its file.
+- Requirements FR-SEC-01 to 08, NFR-SEC-06 and 07. Not done here: the proxy work (2.1a), share links, modes.
+
 ## 3. Timeline and event viewing
 
 **Kent:** I have already asked for this; see if the proposal can improve it. (The timeline:

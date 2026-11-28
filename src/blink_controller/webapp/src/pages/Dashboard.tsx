@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { api, describeError, type SnapshotOutcome } from '../api/endpoints';
 import type { BlinkState, Camera } from '../api/types';
 import { BellIcon } from '../components/BellIcon';
+import { Can } from '../components/Layout';
 import { Badge, ErrorNotice, Loading, Notice } from '../components/ui';
 import { pillText, shortAge, type Highlight } from '../lib/alerts';
 import { ago, formatTs } from '../lib/time';
@@ -174,9 +175,11 @@ function CameraTile({ cam, timeZone }: { cam: Camera; timeZone: string }) {
           <button type="button" className="btn btn-small" onClick={watch}>
             Live
           </button>
-          <button type="button" className="btn btn-small" onClick={refresh} disabled={busy}>
-            {busy ? 'Asking…' : 'Refresh snapshot'}
-          </button>
+          <Can what="snapshot">
+            <button type="button" className="btn btn-small" onClick={refresh} disabled={busy}>
+              {busy ? 'Asking…' : 'Refresh snapshot'}
+            </button>
+          </Can>
           <Link to={events} className="btn btn-small" aria-label={`Events from ${cam.name}`}>
             Events
           </Link>

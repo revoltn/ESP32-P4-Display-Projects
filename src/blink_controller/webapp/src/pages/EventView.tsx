@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { api, describeError } from '../api/endpoints';
 import type { HubEvent } from '../api/types';
-import { AdminOnly } from '../components/Layout';
+import { AdminOnly, Can } from '../components/Layout';
 import { Badge, CopyButton, Dialog, Dl, ErrorNotice, Loading, Notice, useConfirm } from '../components/ui';
 import { deliveryText, labelText, notificationSummary, parseAnalysis, skippedText } from '../lib/alerts';
 import { bytes, kindText } from '../lib/format';
@@ -292,12 +292,14 @@ export function EventView() {
             {mine ? 'Mark as new' : 'Mark reviewed'}
           </button>
         )}
-        <AdminOnly>
+        <Can what="pin">
           {!system && (
             <button type="button" className="btn" disabled={busy} onClick={() => patch({ pinned: !e.pinned })} data-testid="pin">
               {e.pinned ? 'Unpin' : 'Pin'}
             </button>
           )}
+        </Can>
+        <AdminOnly>
           <button type="button" className="btn btn-danger" disabled={busy} onClick={remove} data-testid="delete">
             Delete
           </button>
@@ -312,7 +314,7 @@ export function EventView() {
           ['Size', clip?.bytes ? bytes(clip.bytes) : null],
           ['Picture', clip?.width && clip.height ? `${clip.width} × ${clip.height}${clip.codec ? `, ${clip.codec}` : ''}` : null],
           ['Sound', clip ? (clip.has_audio ? 'Yes' : 'No') : null],
-          ['Reviewed', system ? null : e.reviewed_by.length ? `Yes, by ${e.reviewed_by.join(', ')}` : 'Not yet'],
+          ['Reviewed', system ? null : e.reviewed_by.length ? `Yes, by ${(e.reviewed_by_names ?? e.reviewed_by).join(', ')}` : 'Not yet'],
           ['Pinned', system ? null : e.pinned ? 'Yes: kept until unpinned' : 'No'],
           ['Kept until', !system && !e.pinned && e.retain_until ? `about ${e.retain_until}` : null],
           [

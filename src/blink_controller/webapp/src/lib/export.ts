@@ -6,8 +6,8 @@ import type { ExportFile, ExportPlan } from '../api/types';
 import { bytes } from './format';
 import type { Range } from './timeline';
 
-/** Who may export. Mirrors the hub's export.EXPORT_ROLES (the hub enforces it): add "family" there and here. */
-export const EXPORT_ROLES: readonly string[] = ['admin'];
+/** Who may export. Mirrors the hub's export.EXPORT_ROLES (the hub enforces it; kents_plan_v02 2.2 and 3.3). */
+export const EXPORT_ROLES: readonly string[] = ['family', 'admin'];
 
 export function canExport(role: string): boolean {
   return EXPORT_ROLES.includes(role);

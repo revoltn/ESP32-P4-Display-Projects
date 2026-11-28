@@ -1,6 +1,8 @@
 // A stand-in for Pangolin: a reverse proxy on 127.0.0.1 that forwards everything (HTTP and the
 // WebSocket upgrade) to the hub's web listener and sets the identity headers on every request,
 // downloads included, after dropping any Remote-* header the browser sent. One port per role.
+// Like Pangolin's Traefik it keeps the browser's Host header, which the hub's Origin rule (websec.py)
+// compares with the Origin of every change: the browser's own address is the app's address.
 
 import http from 'node:http';
 import net from 'node:net';
@@ -12,7 +14,7 @@ function forwardedHeaders(incoming: http.IncomingHttpHeaders, identity: Record<s
     out[name] = value;
   }
   for (const [name, value] of Object.entries(identity)) out[name] = value;
-  out.host = `127.0.0.1:${targetPort}`;
+  out.host = incoming.host ?? `127.0.0.1:${targetPort}`;
   return out;
 }
 

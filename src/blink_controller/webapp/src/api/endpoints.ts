@@ -4,6 +4,7 @@ import { ApiError, request, urlFor, type QueryParams } from './client';
 import type {
   AlertsPage,
   AlertsState,
+  AuditPage,
   BlinkDescription,
   BlinkState,
   CamerasResponse,
@@ -41,6 +42,7 @@ function untyped<T>(data: unknown): T {
 export type EventsQuery = NonNullable<QueryParams<'/api/v1/events', 'get'>>;
 export type TimelineQuery = NonNullable<QueryParams<'/api/v1/timeline', 'get'>>;
 export type ExportQuery = NonNullable<QueryParams<'/api/v1/export/plan', 'get'>>;
+export type AuditQuery = NonNullable<QueryParams<'/api/v1/audit', 'get'>>;
 export type StillQuery = NonNullable<QueryParams<'/api/v1/cameras/{camera_id}/still', 'get'>>;
 
 export type SnapshotOutcome =
@@ -167,6 +169,11 @@ export const api = {
   },
 
   // ---- system and displays ------------------------------------------------------------------------
+
+  /** The audit log, newest first (admin only). */
+  async audit(query: AuditQuery = {}): Promise<AuditPage> {
+    return (await request('get', '/api/v1/audit', { query })).data;
+  },
 
   async system(): Promise<SystemInfo> {
     return untyped<SystemInfo>((await request('get', '/api/v1/system')).data);
@@ -303,6 +310,12 @@ export function describeError(err: unknown): string {
       return 'The hub cannot be reached. Check the connection and try again.';
     case 'admin_required':
       return 'This needs the admin role.';
+    case 'family_required':
+      return 'This needs the family or admin role.';
+    case 'export_not_allowed':
+      return 'Exporting needs the family or admin role.';
+    case 'bad_origin':
+      return 'The hub refused a change that did not come from this app. Reload the page and try again.';
     case 'untrusted_peer':
     case 'no_identity':
       return 'You are not signed in through the proxy. Reload the page to sign in again.';
