@@ -259,6 +259,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The health watch: every check with its level, one sentence and since when (every role) */
+        get: operations["health_api_v1_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/retention/sweep": {
         parameters: {
             query?: never;
@@ -867,6 +884,58 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * HealthCheck
+         * @description One check of the health watch (health.py).
+         */
+        HealthCheck: {
+            /**
+             * Id
+             * @description display_offline, drive_removed, no_clips, blink_signin, push, battery, share_space, card_space, detector or wifi.
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Level
+             * @description ok; warn (amber); bad (red); unknown = the hub cannot tell (never alerts); off = switched off in system.health.
+             * @enum {string}
+             */
+            level: "ok" | "warn" | "bad" | "unknown" | "off";
+            /**
+             * Text
+             * @description One plain sentence.
+             */
+            text: string;
+            /**
+             * Since
+             * @description Epoch seconds since the check has been at this level; null = changed since the last round.
+             */
+            since: number | null;
+        };
+        /** HealthResponse */
+        HealthResponse: {
+            /**
+             * Level
+             * @description The worst level of all checks (unknown and off do not count).
+             * @enum {string}
+             */
+            level: "ok" | "warn" | "bad";
+            /**
+             * Alerts
+             * @description system.health.enabled: whether changes are sent as alerts.
+             */
+            alerts: boolean;
+            /**
+             * Checked At
+             * @description When the hub last ran the checks (every minute), epoch seconds; null before the first round.
+             */
+            checked_at: number | null;
+            /** Now */
+            now: number;
+            /** Checks */
+            checks: components["schemas"]["HealthCheck"][];
         };
         /** LiveOpen */
         LiveOpen: {
@@ -1702,6 +1771,26 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    health_api_v1_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthResponse"];
                 };
             };
         };

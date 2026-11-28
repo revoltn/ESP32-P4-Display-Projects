@@ -247,6 +247,45 @@ export interface components {
              */
             change: "stills" | "pinned" | "reviewed" | "deleted" | "analysis";
         };
+        /**
+         * HealthMsg
+         * @description A health check changed level (health.py, plan 5.2): one message per change, and one when it clears.
+         *
+         *     Quiet by design: the web app shows a small notice without sound and turns the header's shield amber or red; the
+         *     full list is GET /health. Displays get it too, and today's firmware ignores the type (no firmware change needed).
+         *     Keys stay short; the text is at most 200 characters.
+         */
+        HealthMsg: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "health";
+            /**
+             * Check
+             * @description Which check: display_offline, drive_removed, no_clips, blink_signin, push, battery, share_space, card_space, detector, wifi.
+             */
+            check: string;
+            /**
+             * Level
+             * @description The new level; ok = recovered.
+             * @enum {string}
+             */
+            level: "ok" | "warn" | "bad";
+            /**
+             * Was
+             * @description The level announced before this one.
+             * @default null
+             */
+            was: ("ok" | "warn" | "bad") | null;
+            /**
+             * Text
+             * @description One plain sentence.
+             */
+            text: string;
+            /** Ts */
+            ts: number;
+        };
         /** HeapFigures */
         HeapFigures: {
             /**
@@ -301,9 +340,9 @@ export interface components {
             blink: "ok" | "needs_login" | "unreachable" | "not_configured";
         };
         /** @description Sent by the hub on WS /api/v1/device/ws. */
-        HubToDevice: components["schemas"]["HelloMsg"] | components["schemas"]["PingMsg"] | components["schemas"]["StillMsg"] | components["schemas"]["EventMsg"] | components["schemas"]["AlertMsg"] | components["schemas"]["DoorbellMsg"] | components["schemas"]["MotionMsg"] | components["schemas"]["ConfigChangedMsg"] | components["schemas"]["LiveMsg"] | components["schemas"]["BlinkMsg"] | components["schemas"]["CmdMsg"] | components["schemas"]["OtaMsg"];
+        HubToDevice: components["schemas"]["HelloMsg"] | components["schemas"]["PingMsg"] | components["schemas"]["StillMsg"] | components["schemas"]["EventMsg"] | components["schemas"]["AlertMsg"] | components["schemas"]["DoorbellMsg"] | components["schemas"]["MotionMsg"] | components["schemas"]["ConfigChangedMsg"] | components["schemas"]["LiveMsg"] | components["schemas"]["BlinkMsg"] | components["schemas"]["CmdMsg"] | components["schemas"]["OtaMsg"] | components["schemas"]["HealthMsg"];
         /** @description Sent by the hub on WS /api/v1/ws (web pages). */
-        HubToWeb: components["schemas"]["HelloMsg"] | components["schemas"]["PingMsg"] | components["schemas"]["StillMsg"] | components["schemas"]["EventMsg"] | components["schemas"]["EventUpdatedMsg"] | components["schemas"]["AlertMsg"] | components["schemas"]["DoorbellMsg"] | components["schemas"]["MotionMsg"] | components["schemas"]["ConfigChangedMsg"] | components["schemas"]["ConfigRejectedMsg"] | components["schemas"]["LiveMsg"] | components["schemas"]["BlinkMsg"] | components["schemas"]["DeviceMsg"];
+        HubToWeb: components["schemas"]["HelloMsg"] | components["schemas"]["PingMsg"] | components["schemas"]["StillMsg"] | components["schemas"]["EventMsg"] | components["schemas"]["EventUpdatedMsg"] | components["schemas"]["AlertMsg"] | components["schemas"]["DoorbellMsg"] | components["schemas"]["MotionMsg"] | components["schemas"]["ConfigChangedMsg"] | components["schemas"]["ConfigRejectedMsg"] | components["schemas"]["LiveMsg"] | components["schemas"]["BlinkMsg"] | components["schemas"]["DeviceMsg"] | components["schemas"]["HealthMsg"];
         /**
          * JournalMsg
          * @description A line from the display's event journal worth keeping on the hub (USB reset, card error).

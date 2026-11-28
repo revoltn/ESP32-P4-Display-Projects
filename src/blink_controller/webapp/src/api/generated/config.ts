@@ -439,6 +439,30 @@ export interface components {
              */
             wake_on_motion: boolean;
         };
+        /**
+         * DoorbellCfg
+         * @description A doorbell press with a picture (plan 5.1, doorbell_shot.py).
+         */
+        DoorbellCfg: {
+            /**
+             * Snapshot
+             * @description At a press heard through Blink push, ask the doorbell for a snapshot (one Blink thumbnail command, never more often than system.snapshots.on_request_min_gap_s) and send it as a follow-up to the press alert. The text alert never waits for it. When Blink refuses or does not answer in time, the best frame of the clip that follows the press is sent instead. Each snapshot wakes the camera and uses its battery.
+             * @default true
+             */
+            snapshot: boolean;
+            /**
+             * Snapshot Timeout S
+             * @description How long the press waits for Blink's snapshot before it falls back to the clip's frame. A snapshot that arrives later still becomes the camera's latest picture.
+             * @default 40
+             */
+            snapshot_timeout_s: number;
+            /**
+             * Clip Window S
+             * @description A clip at the doorbell that starts within this many seconds after a press belongs to it: it is linked to the press, and its best frame is the press's picture when the snapshot failed.
+             * @default 120
+             */
+            clip_window_s: number;
+        };
         /** DrawnOn */
         DrawnOn: {
             /**
@@ -551,6 +575,208 @@ export interface components {
              * @default 50
              */
             max_gb: number;
+        };
+        /** HealthCardCfg */
+        HealthCardCfg: {
+            /**
+             * On
+             * @description Watch this and alert when it changes.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * Min Free Gb
+             * @description Less free space than this on a display's card is a problem. Only when the display reports its free space.
+             * @default 2
+             */
+            min_free_gb: number;
+        };
+        /**
+         * HealthCfg
+         * @description The health watch (plan 5.2, health.py): checked every minute; a change of level is one alert, and one more when it clears.
+         */
+        HealthCfg: {
+            /**
+             * Enabled
+             * @description Alert on health changes. Off = the System page still shows them, nothing is sent.
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * External
+             * @description Also send health alerts to the alert targets (not only to the web app).
+             * @default true
+             */
+            external: boolean;
+            /**
+             * Targets
+             * @description Names from alert_targets for health alerts. Empty = all of them.
+             * @default []
+             */
+            targets: string[];
+            /**
+             * @default {
+             *       "on": true,
+             *       "minutes": 10
+             *     }
+             */
+            display_offline: components["schemas"]["HealthDisplayCfg"];
+            /**
+             * @description Blink reports the Sync Module's USB drive removed (a push); clears when Blink reports it inserted or a display sees the module write again.
+             * @default {
+             *       "on": true
+             *     }
+             */
+            drive_removed: components["schemas"]["HealthSwitchCfg"];
+            /**
+             * @default {
+             *       "on": true,
+             *       "hours": 6,
+             *       "min_motion": 3
+             *     }
+             */
+            no_clips: components["schemas"]["HealthNoClipsCfg"];
+            /**
+             * @description The hub's Blink sign-in is not ok.
+             * @default {
+             *       "on": true,
+             *       "minutes": 15
+             *     }
+             */
+            blink_signin: components["schemas"]["HealthMinutesCfg"];
+            /**
+             * @description Blink push is switched on but not connected.
+             * @default {
+             *       "on": true,
+             *       "minutes": 15
+             *     }
+             */
+            push: components["schemas"]["HealthMinutesCfg"];
+            /**
+             * @description A camera reports a low battery.
+             * @default {
+             *       "on": true
+             *     }
+             */
+            battery: components["schemas"]["HealthSwitchCfg"];
+            /**
+             * @default {
+             *       "on": true,
+             *       "min_free_pct": 10
+             *     }
+             */
+            share_space: components["schemas"]["HealthShareCfg"];
+            /**
+             * @default {
+             *       "on": true,
+             *       "min_free_gb": 2
+             *     }
+             */
+            card_space: components["schemas"]["HealthCardCfg"];
+            /**
+             * @description The object detector cannot run (model missing or damaged).
+             * @default {
+             *       "on": true
+             *     }
+             */
+            detector: components["schemas"]["HealthSwitchCfg"];
+            /**
+             * @default {
+             *       "on": true,
+             *       "max_drops": 10
+             *     }
+             */
+            wifi: components["schemas"]["HealthWifiCfg"];
+        };
+        /** HealthDisplayCfg */
+        HealthDisplayCfg: {
+            /**
+             * On
+             * @description Watch this and alert when it changes.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * Minutes
+             * @description A display not heard from for this long is a problem.
+             * @default 10
+             */
+            minutes: number;
+        };
+        /** HealthMinutesCfg */
+        HealthMinutesCfg: {
+            /**
+             * On
+             * @description Watch this and alert when it changes.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * Minutes
+             * @description How long the state may be wrong before it is a problem.
+             * @default 15
+             */
+            minutes: number;
+        };
+        /** HealthNoClipsCfg */
+        HealthNoClipsCfg: {
+            /**
+             * On
+             * @description Watch this and alert when it changes.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * Hours
+             * @description A camera with movement pushes but no clip filed in this many hours is a problem.
+             * @default 6
+             */
+            hours: number;
+            /**
+             * Min Motion
+             * @description Movement pushes the camera must have sent in that time before the check speaks.
+             * @default 3
+             */
+            min_motion: number;
+        };
+        /** HealthShareCfg */
+        HealthShareCfg: {
+            /**
+             * On
+             * @description Watch this and alert when it changes.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * Min Free Pct
+             * @description Less free space than this on the share is a problem.
+             * @default 10
+             */
+            min_free_pct: number;
+        };
+        /** HealthSwitchCfg */
+        HealthSwitchCfg: {
+            /**
+             * On
+             * @description Watch this and alert when it changes.
+             * @default true
+             */
+            on: boolean;
+        };
+        /** HealthWifiCfg */
+        HealthWifiCfg: {
+            /**
+             * On
+             * @description Watch this and alert when it changes.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * Max Drops
+             * @description More Wi-Fi drops than this in 24 hours on a display is a problem.
+             * @default 10
+             */
+            max_drops: number;
         };
         /**
          * HighlightCfg
@@ -923,6 +1149,60 @@ export interface components {
              */
             export: components["schemas"]["ExportCfg"];
             /**
+             * @default {
+             *       "snapshot": true,
+             *       "snapshot_timeout_s": 40,
+             *       "clip_window_s": 120
+             *     }
+             */
+            doorbell: components["schemas"]["DoorbellCfg"];
+            /**
+             * @default {
+             *       "enabled": true,
+             *       "external": true,
+             *       "targets": [],
+             *       "display_offline": {
+             *         "minutes": 10,
+             *         "on": true
+             *       },
+             *       "drive_removed": {
+             *         "on": true
+             *       },
+             *       "no_clips": {
+             *         "hours": 6,
+             *         "min_motion": 3,
+             *         "on": true
+             *       },
+             *       "blink_signin": {
+             *         "minutes": 15,
+             *         "on": true
+             *       },
+             *       "push": {
+             *         "minutes": 15,
+             *         "on": true
+             *       },
+             *       "battery": {
+             *         "on": true
+             *       },
+             *       "share_space": {
+             *         "min_free_pct": 10,
+             *         "on": true
+             *       },
+             *       "card_space": {
+             *         "min_free_gb": 2,
+             *         "on": true
+             *       },
+             *       "detector": {
+             *         "on": true
+             *       },
+             *       "wifi": {
+             *         "max_drops": 10,
+             *         "on": true
+             *       }
+             *     }
+             */
+            health: components["schemas"]["HealthCfg"];
+            /**
              * Push Events
              * @description Receive Blink push notifications. Opt-in (NFR-PRIV-03).
              * @default false
@@ -1093,6 +1373,54 @@ export interface components {
              *       },
              *       "export": {
              *         "max_gb": 50
+             *       },
+             *       "doorbell": {
+             *         "clip_window_s": 120,
+             *         "snapshot": true,
+             *         "snapshot_timeout_s": 40
+             *       },
+             *       "health": {
+             *         "battery": {
+             *           "on": true
+             *         },
+             *         "blink_signin": {
+             *           "minutes": 15,
+             *           "on": true
+             *         },
+             *         "card_space": {
+             *           "min_free_gb": 2,
+             *           "on": true
+             *         },
+             *         "detector": {
+             *           "on": true
+             *         },
+             *         "display_offline": {
+             *           "minutes": 10,
+             *           "on": true
+             *         },
+             *         "drive_removed": {
+             *           "on": true
+             *         },
+             *         "enabled": true,
+             *         "external": true,
+             *         "no_clips": {
+             *           "hours": 6,
+             *           "min_motion": 3,
+             *           "on": true
+             *         },
+             *         "push": {
+             *           "minutes": 15,
+             *           "on": true
+             *         },
+             *         "share_space": {
+             *           "min_free_pct": 10,
+             *           "on": true
+             *         },
+             *         "targets": [],
+             *         "wifi": {
+             *           "max_drops": 10,
+             *           "on": true
+             *         }
              *       },
              *       "push_events": false
              *     }

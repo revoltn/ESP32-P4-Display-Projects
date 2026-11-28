@@ -106,7 +106,10 @@ test('admin: add a target and a rule on the Alerts page; "Send test" reaches the
 
 test('a new clip alerts: toast, tile highlight, unread count; the second one is held back and says why', async ({ browser, request }) => {
   const s = state();
-  const { server, hits } = await listen(s.webPort + 31);
+  const { server, hits: all } = await listen(s.webPort + 31);
+  // The health watch (hub health.py) also uses every target: a run longer than a minute gets its "Health: ..." alerts
+  // here too (this hub has no detection model). Only the clip alerts count below.
+  const hits = { get length() { return all.filter((h) => !h.body.includes('Health: ')).length; }, at: (i: number) => all.filter((h) => !h.body.includes('Health: '))[i] };
   const admin = { headers: IDENTITY.admin };
   try {
     // The listener of the first test is gone: point the stored address at this one.
@@ -203,7 +206,7 @@ test('a new clip alerts: toast, tile highlight, unread count; the second one is 
 
     // The target was told, with the hub's title.
     await expect.poll(() => hits.length, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
-    expect(hits[0]!.body).toContain('at Front');
+    expect(hits.at(0)!.body).toContain('at Front');
 
     // A page opened after the alert shows no highlight: only live arrivals mark a tile, never history.
     const late = await openAs(browser, 'viewer', '/');
@@ -242,7 +245,7 @@ test('a new clip alerts: toast, tile highlight, unread count; the second one is 
     await secondRow.getByRole('link').click();
     await expect(events.getByTestId('alert-record')).toContainText('Held back: cooldown', { timeout: 30_000 });
     await events.screenshot({ path: shot('18-event-held-back'), fullPage: true });
-    expect(hits).toHaveLength(1); // still only the first alert reached the target
+    expect(hits.length).toBe(1); // still only the first alert reached the target
 
     // Another person (the viewer) has not read either alert: the count is 2, and "Mark all reviewed" clears it.
     const kim = await openAs(browser, 'viewer', '/events');

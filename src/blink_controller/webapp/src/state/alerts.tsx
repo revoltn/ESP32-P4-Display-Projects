@@ -11,11 +11,13 @@ import { api } from '../api/endpoints';
 import type { AlertsState } from '../api/types';
 import { chime as sharedChime, DESKTOP_KEY, readPref, SOUND_KEY, writePref, type Chime } from '../lib/chime';
 import { AUTO_LIVE_KEY, autoOpenSkip } from '../lib/doorbellLive';
+import { checkTitle } from '../lib/health';
 import {
   DEFAULT_HL,
   EMPTY_HIGHLIGHTS,
   highlightReducer,
   isActive,
+  toastFromHealth,
   toastFromMessage,
   type AlertLike,
   toastHeadline,
@@ -295,6 +297,21 @@ export function AlertsProvider({ children, chime = sharedChime }: AlertsProvider
     [chime, navigate, refresh, openLive],
   );
 
+  // A doorbell press's picture arrives after its toast (the hub asks the doorbell for a snapshot, or uses the clip's
+  // frame): when its event says it has stills, the toast that still has none shows the picture.
+  const toastsRef = useRef(toasts);
+  toastsRef.current = toasts;
+  const fillStill = useCallback((event: string) => {
+    if (!toastsRef.current.some((t) => t.event === event && !t.still)) return;
+    api.event(event).then(
+      (ev) => {
+        const pick = ev.stills.find((s) => s.role === 'best') ?? ev.stills[0];
+        if (pick && mounted.current) dispatchToasts({ type: 'still', event, still: pick.id });
+      },
+      () => undefined,
+    );
+  }, []);
+
   useLive((signal) => {
     switch (signal.t) {
       case 'alert':
@@ -311,6 +328,11 @@ export function AlertsProvider({ children, chime = sharedChime }: AlertsProvider
         break;
       case 'event_updated':
         if (signal.change === 'analysis' || signal.change === 'reviewed' || signal.change === 'deleted') refresh();
+        if (signal.change === 'stills') fillStill(signal.event);
+        break;
+      case 'health':
+        // Quiet: a small notice that links to the Health card. No sound, no count, no tile.
+        dispatchToasts({ type: 'push', toast: toastFromHealth(signal, checkTitle(signal.check), Date.now()) });
         break;
       case 'resync':
         fetchState();

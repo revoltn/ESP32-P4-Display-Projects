@@ -1420,6 +1420,56 @@ input[aria-invalid='true'] {
   }
 }
 
+/* ---- health watch: the header's shield and the Health card (plan 5.2) -------------------------------- */
+
+.health-shield {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 4px;
+  text-decoration: none;
+  line-height: 0;
+}
+.health-shield.health-warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+.health-shield.health-bad {
+  color: var(--bad);
+  background: var(--bad-bg);
+}
+.health-card .card-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.health-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.health-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+.health-row:first-child {
+  border-top: 0;
+}
+.health-row .badge {
+  flex: none;
+  min-width: 8.5em;
+  text-align: center;
+}
+.health-row-unknown .health-text,
+.health-row-off .health-text {
+  color: var(--muted);
+}
+
 /* ---- alerts: nav badge, toasts, menu ---------------------------------------------------------------- */
 
 .sr-only {

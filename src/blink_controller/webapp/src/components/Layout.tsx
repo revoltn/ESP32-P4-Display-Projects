@@ -4,6 +4,7 @@ import { blinkStateText } from '../lib/format';
 import { useLiveStatus } from '../state/live';
 import { useAlerts } from '../state/alerts';
 import { useSession } from '../state/session';
+import { HealthShield } from './HealthShield';
 import { LiveHost } from './LiveHost';
 import { AlertMenu, SignedOutNotice, SoundGate, Toasts } from './Toasts';
 
@@ -76,6 +77,8 @@ export function Layout() {
           <LiveIndicator />
           <SoundGate />
           <AlertMenu />
+          {/* Right of the sound button: that one goes away at the first click, which must not move the shield. */}
+          <HealthShield />
           {me.blink !== 'ok' && (
             <NavLink to="/system#blink" className="chip chip-warn" title="Blink connection">
               Blink: {blinkStateText(me.blink)}

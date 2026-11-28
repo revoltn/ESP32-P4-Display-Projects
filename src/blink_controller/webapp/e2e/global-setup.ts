@@ -91,6 +91,19 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await startProxy(adminProxyPort, webPort, IDENTITY.admin),
   ];
 
+  // The health watch's first round (a minute after the start) would announce this hub's real problems (no detection
+  // model, no Blink) on every open page and target, at a moment that depends on how fast the run is. Its alerts are
+  // tested in hub/tests/test_health.py; here the pages read GET /health and the tests play the `health` message.
+  const cfgUrl = `http://127.0.0.1:${adminProxyPort}/api/v1/config`;
+  const cfg = await fetch(cfgUrl);
+  const etag = cfg.headers.get('etag') ?? '';
+  const off = await fetch(cfgUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'If-Match': etag },
+    body: JSON.stringify({ system: { health: { enabled: false } } }),
+  });
+  if (!off.ok) throw new Error(`could not switch health alerts off: HTTP ${off.status}`);
+
   runSimulator(s);
   // The pipeline makes stills and thumbnails after filing; give it a moment.
   await new Promise((r) => setTimeout(r, 2000));

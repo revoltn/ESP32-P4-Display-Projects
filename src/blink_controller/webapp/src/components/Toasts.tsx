@@ -8,6 +8,7 @@ import { useCameras } from '../state/cameras';
 import { useAlerts } from '../state/alerts';
 import { useSession } from '../state/session';
 import { BellIcon } from './BellIcon';
+import { ShieldIcon } from './HealthShield';
 import { Notice } from './ui';
 
 function ToastCard({ toast, cameraName, onDismiss, onWatch }: { toast: Toast; cameraName: string; onDismiss: () => void; onWatch: () => void }) {
@@ -22,12 +23,19 @@ function ToastCard({ toast, cameraName, onDismiss, onWatch }: { toast: Toast; ca
     return () => window.clearTimeout(timer);
   }, [paused, toast]);
 
-  const headline = toastHeadline(toast, cameraName);
-  const detail = [cameraName, toast.label ? capitalize(toast.label) : null, ago(toast.ts)].filter(Boolean).join(' · ');
+  const health = toast.kind === 'health';
+  const headline = health ? (toast.title ?? 'Health') : toastHeadline(toast, cameraName);
+  const detail = health
+    ? (toast.text ?? '')
+    : [cameraName, toast.label ? capitalize(toast.label) : null, ago(toast.ts)].filter(Boolean).join(' · ');
   const body = (
     <>
       <span className="toast-pic">
-        {toast.still && !broken ? (
+        {health ? (
+          <span className={`toast-icon health-shield health-${toast.level ?? 'unknown'}`}>
+            <ShieldIcon />
+          </span>
+        ) : toast.still && !broken ? (
           <img
             src={api.stillUrl(toast.still, { w: 160, h: 90, fit: 'cover', fmt: 'webp' })}
             alt=""
@@ -50,14 +58,19 @@ function ToastCard({ toast, cameraName, onDismiss, onWatch }: { toast: Toast; ca
   );
   return (
     <li
-      className={`toast${toast.kind === 'doorbell' ? ' toast-doorbell' : ''}`}
+      className={`toast${toast.kind === 'doorbell' ? ' toast-doorbell' : ''}${health ? ' toast-health' : ''}`}
       data-testid="toast"
+      data-kind={toast.kind}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
     >
-      {toast.event ? (
+      {health ? (
+        <Link to="/system#health" className="toast-link" onClick={onDismiss}>
+          {body}
+        </Link>
+      ) : toast.event ? (
         <Link to={`/events/${encodeURIComponent(toast.event)}`} className="toast-link" onClick={onDismiss}>
           {body}
         </Link>

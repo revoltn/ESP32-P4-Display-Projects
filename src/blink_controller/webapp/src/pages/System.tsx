@@ -4,6 +4,7 @@ import { api, describeError } from '../api/endpoints';
 import type { PushDescription, StoragePlace, SweepReport } from '../api/types';
 import { BlinkPanel } from '../components/BlinkPanel';
 import { DeviceCard } from '../components/DeviceCard';
+import { HealthCard } from '../components/HealthCard';
 import { AdminOnly } from '../components/Layout';
 import { Badge, Dl, ErrorNotice, Loading, Meter, Notice, useConfirm } from '../components/ui';
 import { bytes, percent } from '../lib/format';
@@ -191,6 +192,7 @@ export function System() {
         </Notice>
       )}
       <div className="cards">
+        <HealthCard timeZone={timeZone} />
         <section className="card">
           <h2>Hub</h2>
           <Dl

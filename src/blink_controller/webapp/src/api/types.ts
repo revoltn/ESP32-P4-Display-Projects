@@ -25,6 +25,10 @@ export type TimelineEvent = Web['schemas']['TimelineEvent'];
 export type ExportPlan = Web['schemas']['ExportPlan'];
 export type ExportFile = Web['schemas']['ExportFile'];
 export type ExportLog = Web['schemas']['ExportLog'];
+/** GET /health: the health watch (typed in the contract). */
+export type HealthResponse = Web['schemas']['HealthResponse'];
+export type HealthCheck = Web['schemas']['HealthCheck'];
+export type HealthLevel = HealthCheck['level'];
 
 export type HubMessage = Ws['schemas']['HubToWeb'];
 export type HubMessageType = HubMessage['t'];
@@ -35,6 +39,7 @@ export type UsbState = Ws['schemas']['UsbFigures']['state'];
 
 export type AlertMessage = MessageOf<'alert'>;
 export type DoorbellMessage = MessageOf<'doorbell'>;
+export type HealthMessage = MessageOf<'health'>;
 
 export type ConfigDoc = Cfg['schemas']['ConfigDoc'];
 export type CameraCfg = Cfg['schemas']['CameraCfg'];
@@ -166,6 +171,8 @@ export interface AlertDelivery {
   error?: string | null;
   at?: number | null;
   due?: number | null;
+  /** "picture": a doorbell press's picture follow-up (absent = the alert itself). */
+  kind?: string;
 }
 
 /** Why a matched rule did not announce: backlog, snoozed, press_dedupe, cooldown, cooldown_global, rate_limit. */

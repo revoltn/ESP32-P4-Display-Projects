@@ -29,7 +29,8 @@ export const DOORBELL_TOAST_MS = 20_000;
 
 export interface Toast {
   id: string;
-  kind: 'motion' | 'doorbell';
+  /** 'health': a quiet notice from the health watch (lib/health.ts): no sound, no tile, links to the System page. */
+  kind: 'motion' | 'doorbell' | 'health';
   camera: string;
   event: string | null;
   title: string | null;
@@ -39,12 +40,39 @@ export interface Toast {
   ts: number;
   /** When the page heard of it, epoch ms. */
   at: number;
+  /** Health notices: the hub's sentence, and the level (ok = recovered). */
+  text?: string | null;
+  level?: 'ok' | 'warn' | 'bad' | null;
 }
 
 export type ToastAction =
   | { type: 'push'; toast: Toast }
   | { type: 'dismiss'; id: string }
-  | { type: 'clear' };
+  | { type: 'clear' }
+  /** A press's picture arrived after its toast (hub doorbell_shot.py): show it, keep everything else. */
+  | { type: 'still'; event: string; still: string; etag?: string | null };
+
+/** A quiet toast for a `health` message. `title` is the check's name. */
+export function toastFromHealth(
+  msg: { check: string; level: 'ok' | 'warn' | 'bad'; text: string; ts: number },
+  title: string,
+  now: number,
+): Toast {
+  return {
+    id: `health:${msg.check}:${msg.ts}`,
+    kind: 'health',
+    camera: '',
+    event: null,
+    title: msg.level === 'ok' ? `${title}: recovered` : title,
+    label: null,
+    still: null,
+    etag: null,
+    ts: msg.ts,
+    at: now,
+    text: msg.text,
+    level: msg.level,
+  };
+}
 
 /** A toast for an `alert` or `doorbell` message. */
 export function toastFromMessage(msg: AlertLike, now: number): Toast {
@@ -82,6 +110,11 @@ export function toastReducer(state: Toast[], action: ToastAction): Toast[] {
       return state.filter((x) => x.id !== action.id);
     case 'clear':
       return state.length ? [] : state;
+    case 'still': {
+      const id = `ev:${action.event}`;
+      if (!state.some((x) => x.id === id && !x.still)) return state;
+      return state.map((x) => (x.id === id ? { ...x, still: action.still, etag: action.etag ?? null } : x));
+    }
   }
 }
 
@@ -358,7 +391,9 @@ export function holdReasonText(reason: HoldReason | null): string {
   }
 }
 
-export function deliveryText(d: { target: string; state: string; error?: string | null }): string {
+export function deliveryText(d: { target: string; state: string; error?: string | null; kind?: string }): string {
+  // A doorbell press's picture follow-up is its own line: "phone (picture): sent".
+  if (d.kind === 'picture') return deliveryText({ ...d, kind: undefined, target: `${d.target} (picture)` });
   switch (d.state) {
     case 'sent':
       return `${d.target}: sent`;

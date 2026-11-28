@@ -96,6 +96,17 @@ detector record) and `lib/chime.ts` (WebAudio).
   back to the address the page had when it opened. A click, tap or key inside the view shows "Staying open" and
   cancels that; Close / Stop and Escape work as before. The page only asks the hub (POST /live) like a tap would:
   the hub's open limit and rest time apply. Rules: `lib/doorbellLive.ts`; clock and texts: `LiveView` `autoClose`.
+- **A press's picture** (hub `doorbell_shot.py`): the press's toast comes first, as text. When the hub has the
+  picture (the doorbell's snapshot, or the clip's frame) it sends `event_updated` `stills`; a toast for that event
+  that has no picture yet reads the event (`GET /events/{id}`) and shows it, without a second toast or a sound
+  (toast action `still` in `lib/alerts.ts`). The event page shows it like any still; the follow-up message to an
+  outside target is listed as "<target> (picture): sent" (`deliveryText`).
+- **Health** (hub `health.py`, FR-WEB-31): a small shield in the header for every role (`HealthShield.tsx`): neutral
+  when all is well or not known, amber or red otherwise, with a one-line tooltip, linking to the Health card at the top
+  of the System page (`HealthCard.tsx`: every check with its level, sentence and since when). Both read `GET /health`
+  (`state/health.ts`: again on a `health` message, a system event, a display or Blink change, a reconnect and every
+  minute). A `health` message is a quiet toast (no sound, no count, no tile) that opens the card. Texts:
+  `lib/health.ts`.
 
 ### Timeline
 
@@ -255,7 +266,12 @@ where Blink would be (doorbell and live messages on the page's socket, POST /liv
 press, toast, Watch live; then the bell-menu switch, a press opening live view on Events, the countdown from the
 picture (`system.live.doorbell_s` set to 15 through the real config API and read by a viewer on `/me`), Back moving
 the page underneath, the view closing by itself and the page back on Events, and no second open for a repeat press
-(screenshots 32 to 36). Screenshots go to `_e2e/shots/` (or
+(screenshots 32 to 36). `e2e/health-doorbell.spec.ts` checks `GET /health` as a viewer, the shield's colour and
+tooltip, the Health card through the shield's link, a quiet health notice played on the page's socket, and a press
+whose toast shows text first and then the picture once `event_updated` `stills` arrives (the press's event answered
+by the test with a real still from the hub; screenshots 40 to 44). The global setup switches health alerts off
+(`system.health.enabled`): their first round, a minute after the start, would otherwise land on whatever page and
+target a test has open (the hub's alert logic is tested in `hub/tests/test_health.py`). Screenshots go to `_e2e/shots/` (or
 `E2E_SHOTS`). The teardown stops the hub. Clip playback needs H.264: run with `E2E_CHANNEL=msedge` (or chrome).
 
 ## Layout

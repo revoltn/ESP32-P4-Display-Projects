@@ -17,6 +17,7 @@ import type {
   EventsPage,
   ExportLog,
   ExportPlan,
+  HealthResponse,
   HubEvent,
   JsonSchema,
   MarkAllResult,
@@ -169,6 +170,11 @@ export const api = {
 
   async system(): Promise<SystemInfo> {
     return untyped<SystemInfo>((await request('get', '/api/v1/system')).data);
+  },
+
+  /** The health watch: every check with its level (every role). Typed by the contract. */
+  async health(signal?: AbortSignal): Promise<HealthResponse> {
+    return (await request('get', '/api/v1/health', { signal })).data;
   },
 
   async sweep(): Promise<SweepReport> {
