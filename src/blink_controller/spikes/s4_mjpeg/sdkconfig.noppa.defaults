@@ -1,0 +1,9 @@
+# Variant of spike S4: LVGL rotates the control strip on the CPU instead of with the PPA.
+# Layered AFTER sdkconfig.defaults. Use it when the default build shows PPA failures or
+# decoder timeouts, to find out whether the PPA is part of the cause: with this build the
+# 2D-DMA engine is shared only by the JPEG decoder and the panel's frame-buffer copy.
+#
+#   idf.py -B build_noppa -D SDKCONFIG=sdkconfig.noppa `
+#     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.noppa.defaults" build
+#
+# CONFIG_LVGL_PORT_ENABLE_PPA is not set

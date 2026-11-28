@@ -1,0 +1,91 @@
+menu "S4 MJPEG spike"
+
+    choice S4_SINK_DEFAULT
+        prompt "Where the decoder writes at boot"
+        default S4_SINK_DEFAULT_INPLACE
+        help
+            The design (technical approach 3.8) decodes straight into the rows of the
+            displayed frame buffer. The other two are the fallbacks named in the S4
+            row of section 7.1. All three are compiled in; the console command
+            "sink inplace|blit|flip" switches between them while the stream is stopped.
+
+        config S4_SINK_DEFAULT_INPLACE
+            bool "In place: decode into the displayed frame buffer (the design)"
+        config S4_SINK_DEFAULT_BLIT
+            bool "Blit: decode into a PSRAM buffer, then copy into the frame buffer"
+        config S4_SINK_DEFAULT_FLIP
+            bool "Flip: decode into the second frame buffer, then swap (experimental)"
+    endchoice
+
+    config S4_DMA2D_ARBITER_DEFAULT
+        bool "Serialise JPEG decode against LVGL's flush at boot"
+        default n
+        help
+            The JPEG decoder, the PPA rotation in the LVGL port and the DPI panel's
+            frame-buffer copy all use the 2D-DMA engine. HomeTiles (reference/hometiles)
+            reports lost PPA transactions when JPEG decode and PPA overlap on IDF 5.5 and
+            serialises them with a mutex. Off by default because the design says "no
+            lock"; "arb on" on the console turns it on at run time.
+
+    config S4_VSYNC_ALIGN_DEFAULT
+        bool "Start each in-place decode right after a panel scan-out at boot"
+        default n
+        help
+            The decoder then writes the band ahead of the panel's scan and a frame
+            should never be shown half-written, at the cost of up to one refresh
+            period (16.6 ms) of extra delay. Off by default because the design starts
+            the decode as soon as a frame is ready; "vsync on" on the console turns
+            it on at run time.
+
+    config S4_ROTATION_270
+        bool "Landscape flipped (LVGL rotation 270 instead of 90)"
+        default n
+        help
+            With rotation 90 (bedside_clock's default) the control strip is panel rows
+            0-159 and the video band rows 160-1279. With 270 the band is rows 0-1119
+            and the strip rows 1120-1279. The device reports the value in its hello
+            and the sender rotates the picture to match.
+
+    config S4_JPEG_ORDER_RGB
+        bool "Decoder element order RGB instead of BGR"
+        default n
+        help
+            For RGB565 output this is a byte order, not a channel order
+            (esp_driver_jpeg: BGR = "small endian", RGB = "big endian", i.e. every
+            pixel's two bytes swapped). The frame buffer is little-endian RGB565 and
+            the vendor's usb_extend_screen demo for this board uses BGR. Set this only
+            if the test card's colours come out as noise while the CPU-drawn "fill"
+            bars are right. Red and blue swapped on both is a panel setting instead.
+
+    config S4_DECODE_TIMEOUT_MS
+        int "JPEG decoder timeout (ms)"
+        range 20 5000
+        default 100
+        help
+            Technical approach 3.8: 100 ms, decoder re-created on timeout.
+
+    config S4_PIN_UI_AND_MEDIA_TO_CORE1
+        bool "Pin LVGL, the video task and the WebSocket task to core 1"
+        default y
+        help
+            The resource plan (technical approach 3.11). bedside_clock leaves LVGL unpinned.
+
+    config S4_WS_BUFFER_BYTES
+        int "WebSocket client buffer (bytes)"
+        range 1024 65536
+        default 16384
+        help
+            A frame arrives in pieces of at most this size; each piece is one event
+            and one memcpy into the PSRAM frame buffer.
+
+    config S4_REPORT_PERIOD_S
+        int "Seconds between one-line reports on the serial port"
+        range 1 60
+        default 5
+
+    config S4_CPU_TABLE_PERIOD_S
+        int "Seconds between per-task CPU tables on the serial port (0 = only on 'stats')"
+        range 0 3600
+        default 60
+
+endmenu

@@ -1,0 +1,12 @@
+# The repository's root .gitignore ignores .env and .env.* (keys live there); the template is kept.
+!.env.example
+
+# Local state
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+/data/
+/share/
+# Scratch folders for local runs (_card/, _run/, ...)
+/_*/

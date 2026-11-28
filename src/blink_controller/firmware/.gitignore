@@ -1,0 +1,12 @@
+# PC test build output (cmake -B test_host/build) and anything the tools write next to it
+test_host/build/
+test_host/build-*/
+*.img
+__pycache__/
+
+# ESP-IDF build state (the repository root ignores these too); dependencies.lock IS committed
+/build/
+/build_*/
+/managed_components/
+/sdkconfig
+/sdkconfig.old

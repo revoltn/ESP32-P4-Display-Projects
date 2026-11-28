@@ -1,0 +1,10 @@
+# Overlay: TinyUSB's own stack log (CFG_TUSB_DEBUG = 2) for spike S2, "USB debug logging".
+# Every control request, descriptor fetch and SCSI stage is printed from inside the USB task
+# through the console, which runs at the UART's 115200 baud. That is slow: use it to capture
+# how the Sync Module enumerates the drive and what it asks first, NOT for throughput or soak
+# runs. The lighter, run-time switch is the console command "usb debug on".
+#
+#   idf.py -B build_usbdebug -D SDKCONFIG=build_usbdebug/sdkconfig ^
+#     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.usbdebug.defaults" build
+#   idf.py -B build_usbdebug -D SDKCONFIG=build_usbdebug/sdkconfig -p COM4 flash
+CONFIG_TINYUSB_DEBUG_LEVEL=2

@@ -1,0 +1,11 @@
+# Overlay: the first S1 fallback, "async I/O off" (technical approach 7.1, row S1).
+# Use ONLY if the write-verify test through USB fails with the standard build.
+# Storage reads and the deferred writes then run inside the TinyUSB task, and a failed write
+# is only logged, not reported to the host (esp_tinyusb 3.0.1 README, "MSC async IO").
+# The boot self-check prints "NOTE CONFIG_TINYUSB_MSC_ASYNC_IO = n" for this build.
+#
+#   idf.py -B build_syncio -D SDKCONFIG=build_syncio/sdkconfig ^
+#     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.syncio.defaults" build
+#   idf.py -B build_syncio -D SDKCONFIG=build_syncio/sdkconfig -p COM4 flash
+CONFIG_TINYUSB_MSC_ASYNC_IO=n
+CONFIG_S1_ALLOW_SYNC_MSC_IO=y

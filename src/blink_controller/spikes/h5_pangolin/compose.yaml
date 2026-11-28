@@ -1,0 +1,17 @@
+# Spike H5: temporary header echo server. Remove it when the test is done.
+#
+#   docker compose up -d        (on the server that runs Pangolin's tunnel client or sits behind it)
+#   docker compose down
+#
+# The port is published on the LAN on purpose, so that probe_direct.py can show what a
+# request that goes AROUND the proxy looks like. The real hub will not publish its web port.
+services:
+  h5-echo:
+    image: python:3.12-alpine
+    working_dir: /app
+    command: ["python", "echo_server.py", "--port", "8099"]
+    volumes:
+      - ./echo_server.py:/app/echo_server.py:ro
+    ports:
+      - "8099:8099"
+    restart: "no"

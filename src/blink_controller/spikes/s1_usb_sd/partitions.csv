@@ -1,0 +1,11 @@
+# Same layout as src/bedside_clock/partitions.csv, on purpose: flashing this spike over the
+# clock firmware (and the clock back afterwards) then moves nothing. The clock's NVS settings
+# survive (the spike uses its own namespace, "s1spike"), the speech-model partition is left
+# alone, and a core dump lands where `idf.py coredump-info` expects it.
+# Name,   Type, SubType, Offset,  Size, Flags
+nvs,      data, nvs,     0xb000,  0x6000,
+phy_init, data, phy,     0x11000, 0x1000,
+factory,  app,  factory, 0x20000, 8M,
+# bedside_clock's esp-sr models. Not used by the spike; listed so the table stays identical.
+model,    data, spiffs,  0x820000, 4M,
+coredump, data, coredump, 0xC20000, 128K,

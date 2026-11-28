@@ -1,0 +1,15 @@
+# blink_controller, 16 MB flash (technical approach 3.11). Partition table at 0x8000 (IDF default).
+# Two OTA app slots so a hub-driven update (not in M1) can land without a factory image; rollback is
+# enabled in sdkconfig.defaults. 6 MB per slot: the M1 image is about a third of that.
+# A serial flash writes ota_0; run `idf.py erase-otadata` with app-flash, or a unit that last ran
+# ota_1 keeps booting the old image.
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x9000,   0x10000
+otadata,  data, ota,      0x19000,  0x2000
+phy_init, data, phy,      0x1b000,  0x1000
+ota_0,    app,  ota_0,    0x20000,  0x600000
+ota_1,    app,  ota_1,    0x620000, 0x600000
+# Reserved, not mounted in v1 (design: local cache later). Ends at 0xF20000.
+storage,  data, spiffs,   0xC20000, 0x300000
+# ELF core dump of the last panic; read with `idf.py coredump-info`. Ends at 0xF60000 (< 16 MB).
+coredump, data, coredump, 0xF20000, 0x40000

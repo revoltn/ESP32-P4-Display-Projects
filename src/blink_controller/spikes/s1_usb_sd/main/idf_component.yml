@@ -1,0 +1,10 @@
+dependencies:
+  idf: ">=5.5.5"
+  # USB device stack. Pinned exactly (technical approach 3.6 and 11): 3.0.1 is new and the
+  # storage API changed between 1.x, 2.x and 3.x. Fallback if S1 fails: "==2.4.0".
+  espressif/esp_tinyusb: "==3.0.1"
+  # The same esp_hosted host library bedside_clock links (2.12.12 plus the local
+  # hosted_malloc_align patch), so the C6 link behaves exactly as in the working firmware.
+  espressif/esp_hosted:
+    path: ../../../../bedside_clock/components/espressif__esp_hosted
+  espressif/esp_wifi_remote: "*"

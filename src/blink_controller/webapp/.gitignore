@@ -1,0 +1,7 @@
+node_modules/
+dist/
+# Local runs: e2e hub folders, screenshots, scratch (_e2e/, _run/, ...)
+/_*/
+test-results/
+playwright-report/
+*.tsbuildinfo

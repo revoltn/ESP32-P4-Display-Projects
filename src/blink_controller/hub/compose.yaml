@@ -1,0 +1,64 @@
+# blink-hub on the home server (technical approach 5.1). First: cp .env.example .env and fill it in.
+#
+#   docker compose up -d --build
+#
+# Two listeners in one container:
+#   8780  device listener: the displays on the LAN (X-Api-Key). Never route it to the internet.
+#   8781  web listener: only for the reverse proxy's tunnel client; trusts identity headers only
+#         from webapp.trusted_proxies in config.json (or BLINK_HUB_TRUSTED_PROXIES below).
+#
+# The go2rtc sidecar for browser live view joins this file at milestone M3.
+
+name: blink-hub
+
+services:
+  hub:
+    build:
+      # The parent folder, so the image can also build the web app (see Dockerfile).
+      context: ..
+      dockerfile: hub/Dockerfile
+    image: blink-hub:0.1.0
+    container_name: blink-hub
+    restart: unless-stopped
+    # Run as the owner of the share's files, so clips and stills can be opened and deleted over the
+    # network like any other file there.
+    user: "${BLINK_UID:-1000}:${BLINK_GID:-1000}"
+    environment:
+      BLINK_HUB_DEFAULT_TIMEZONE: ${BLINK_HUB_DEFAULT_TIMEZONE:-Australia/Brisbane}
+      BLINK_HUB_DEVICE_KEYS: ${BLINK_HUB_DEVICE_KEYS:-}
+      BLINK_HUB_TRUSTED_PROXIES: ${BLINK_HUB_TRUSTED_PROXIES:-}
+      BLINK_HUB_BREAK_GLASS_TOKEN: ${BLINK_HUB_BREAK_GLASS_TOKEN:-}
+      BLINK_HUB_LOG_LEVEL: ${BLINK_HUB_LOG_LEVEL:-INFO}
+      # Only the time stamps in the log; clip folders follow system.timezone in config.json.
+      TZ: ${BLINK_HUB_DEFAULT_TIMEZONE:-Australia/Brisbane}
+    volumes:
+      # The share: config/, clips/, stills/, thumbs/, incoming/. Must exist before the first start.
+      - type: bind
+        source: ${BLINK_SHARE_DIR:?set BLINK_SHARE_DIR in .env to the folder on this host that the share exposes}
+        target: /share
+      # Private: hub.sqlite, display keys, secrets, caches. Must be writable by BLINK_UID.
+      - type: bind
+        source: ${BLINK_DATA_DIR:-./data}
+        target: /data
+    ports:
+      - "${BLINK_DEVICE_BIND:-0.0.0.0}:${BLINK_DEVICE_PORT:-8780}:8780"
+      - "${BLINK_WEB_BIND:-127.0.0.1}:${BLINK_WEB_PORT:-8781}:8781"
+    networks:
+      blink:
+        ipv4_address: ${BLINK_HUB_IP:-172.20.0.10}
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  # A fixed subnet so the reverse proxy's address is predictable for webapp.trusted_proxies:
+  # a tunnel client running as a container on this network gets a fixed address (e.g. 172.20.0.5);
+  # one running on the host reaches the loopback-published port 8781 from the gateway, 172.20.0.1.
+  blink:
+    name: blink
+    ipam:
+      config:
+        - subnet: ${BLINK_NET_SUBNET:-172.20.0.0/24}

@@ -1,0 +1,38 @@
+[project]
+name = "h1-blink-client"
+version = "0.1.0"
+description = "Spike H1 for blink_controller: try two Blink cloud clients behind one interface"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # Candidate 1. Exact pin: the local patches in h1_blink/backends/blinkpy_patches.py
+    # override methods of this exact release and refuse to load on any other.
+    "blinkpy==0.25.9",
+    # Candidate 2 (madmachinations' client) is vendored under h1_blink/_vendor/ because
+    # its own packaging declares Python >= 3.13. It needs only aiohttp.
+    "aiohttp>=3.14.1,<4",
+]
+
+[project.scripts]
+h1 = "h1_blink.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=1.0",
+    "trustme>=1.2",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["h1_blink"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-ra"

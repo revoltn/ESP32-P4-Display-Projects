@@ -1,0 +1,4 @@
+# sender logs (send_mjpeg.py --log-dir default) and the generated config of the variant build
+logs/
+sdkconfig.noppa
+sdkconfig.noppa.old

@@ -1,0 +1,25 @@
+dependencies:
+  idf: ">=5.5.5"
+  # Shared by path from src/bedside_clock/components (technical approach 3.2), never copied:
+  # the BSP fork has the 10.1" panel, touch and LDO setup; the LVGL port carries the bounded PPA
+  # wait rev v1.3 silicon needs; esp_codec_dev is the patched copy the BSP's manifest would
+  # otherwise fetch unpatched; esp_hosted 2.12.12 matches the C6 firmware on the board.
+  # The BSP's manifest pulls the GPL-2.0-or-later touch driver (mangoo1/esp_lcd_touch_gsl3680)
+  # from the registry into managed_components/ (gitignored); it is never vendored here, so a
+  # binary built from this tree is for personal use only (docs/licensing.md).
+  espressif/esp32_p4_function_ev_board:
+    path: ../../../bedside_clock/components/espressif__esp32_p4_function_ev_board
+  espressif/esp_lvgl_port:
+    path: ../../../bedside_clock/components/espressif__esp_lvgl_port
+  espressif/esp_codec_dev:
+    path: ../../../bedside_clock/components/espressif__esp_codec_dev
+  espressif/esp_hosted:
+    path: ../../../bedside_clock/components/espressif__esp_hosted
+  # Registry components, pinned exactly (technical approach 3.2 and 11).
+  # USB device stack: the storage API changed between 1.x, 2.x and 3.x; S1 was built on 3.0.1.
+  espressif/esp_tinyusb: "==3.0.1"
+  # The version bedside_clock's dependencies.lock holds, proven with this esp_hosted copy.
+  espressif/esp_wifi_remote: "==1.6.4"
+  lvgl/lvgl: "==9.5.0"
+  # Events channel (WS /api/v1/device/ws); the version spike S4 was built with.
+  espressif/esp_websocket_client: "==1.8.0"

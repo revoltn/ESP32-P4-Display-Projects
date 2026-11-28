@@ -1,0 +1,109 @@
+# Spike S4 (JPEG into the rotated panel) for the Guition JC8012P4A1C 10.1".
+# = src/bedside_clock/sdkconfig.defaults with sdkconfig.jc8012p4a1c.defaults folded in,
+#   minus what technical_approach_v01.md 3.11 removes (USB host hubs, camera, ISP,
+#   speech recognition, the 48 px font). The reasons for each kept line are in
+#   bedside_clock's file; they are not repeated here.
+# After editing this file delete ./sdkconfig, or the old values stay.
+CONFIG_IDF_TARGET="esp32p4"
+
+# ESP32-P4 rev v1.x silicon
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
+
+# Flash
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Performance
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_IDF_EXPERIMENTAL_FEATURES=y
+
+# PSRAM
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_SPEED_200M=y
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_SPIRAM_MEMTEST=n
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# Cache: 128-byte L2 lines. The JPEG decoder's output alignment check and the band
+# offsets in video_sink.c follow from this value (it is read at run time, not assumed).
+CONFIG_CACHE_L2_CACHE_256KB=y
+CONFIG_CACHE_L2_CACHE_LINE_128B=y
+
+# TLS is not used by the spike; kept identical to the product configuration
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_HARDWARE_AES=n
+
+# System
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+CONFIG_FREERTOS_HZ=1000
+# A hung LVGL task (it busy-waits for the flush interrupt) starves the idle task of its
+# core: after 60 s this turns the hang into a panic, a core dump and a reboot, which the
+# soak test then sees as a boot counter above 1.
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=60
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+CONFIG_ESP_COREDUMP_CHECKSUM_CRC32=y
+# Per-task CPU time for the statistics report
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y
+
+# WebSocket client: without its own transmit lock a send from the video task waits
+# until the client task has finished receiving the frame that is arriving, so every
+# acknowledgement would be held back by the next frame.
+CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK=y
+
+# BSP / display: JD9365 800x1280 (V2 panel), RGB565, two DPI frame buffers,
+# tear avoidance off (it blocks software rotation), PPA rotation in the LVGL port.
+# CONFIG_BSP_LCD_TYPE_1024_600 is not set
+CONFIG_BSP_LCD_TYPE_1280_800=y
+# CONFIG_BSP_JD9365_PANEL_V1 is not set
+CONFIG_BSP_JD9365_PANEL_V2=y
+# CONFIG_BSP_TOUCH_SWAP_XY is not set
+CONFIG_BSP_TOUCH_MIRROR_X=y
+# CONFIG_BSP_TOUCH_MIRROR_Y is not set
+CONFIG_BSP_LCD_COLOR_FORMAT_RGB565=y
+CONFIG_BSP_LCD_DPI_BUFFER_NUMS=2
+# CONFIG_BSP_DISPLAY_LVGL_AVOID_TEAR is not set
+CONFIG_LVGL_PORT_ENABLE_PPA=y
+
+# LVGL
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+CONFIG_LV_USE_CLIB_MALLOC=y
+
+# esp_hosted SDIO link to the ESP32-C6 (CMD=19 CLK=18 D0..D3=14..17, reset GPIO54)
+CONFIG_ESP_HOSTED_ENABLED=y
+CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD=y
+CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
+CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
+CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=20000
+CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=54
+CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
+CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
+CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y
+CONFIG_WIFI_RMT_STATIC_RX_BUFFER_NUM=10
+CONFIG_WIFI_RMT_RX_BA_WIN=6
+
+# lwIP tuning (same as the product; the 32 KB receive window matters for 100 KB frames)
+CONFIG_LWIP_L2_TO_L3_COPY=y
+CONFIG_LWIP_TCP_WND_DEFAULT=32768
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=16384
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=32
+
+# Bluetooth off
+CONFIG_BT_ENABLED=n
+CONFIG_ESP_HOSTED_ENABLE_BT_NIMBLE=n

@@ -1,0 +1,12 @@
+menu "S1 spike"
+
+    config S1_ALLOW_SYNC_MSC_IO
+        bool "Allow a build with CONFIG_TINYUSB_MSC_ASYNC_IO disabled"
+        default n
+        help
+            The technical approach (3.6) makes asynchronous MSC I/O mandatory and lists
+            "async I/O off" as the first fallback if the S1 integrity test fails. usb_drive.c
+            refuses to compile without async I/O unless this option is set. Use the overlay
+            sdkconfig.syncio.defaults, which sets both, rather than this switch alone.
+
+endmenu

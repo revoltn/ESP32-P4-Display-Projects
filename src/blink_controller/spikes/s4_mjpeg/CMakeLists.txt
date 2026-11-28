@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+# Windows long-path guard (same as src/bedside_clock)
+set(CMAKE_OBJECT_PATH_MAX 512)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+add_compile_options(-Wno-format)
+project(s4_mjpeg)

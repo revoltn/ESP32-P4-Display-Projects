@@ -1,0 +1,121 @@
+menu "blink_controller"
+
+    comment "USB drive: the spike S2 switches (each one also has an NVS override, see README)"
+
+    choice BLINK_USB_IDENTITY
+        prompt "USB identity presented to the Sync Module"
+        default BLINK_USB_IDENTITY_DEFAULT
+        help
+            Default identity of the emulated drive. The console command "usb id" stores an
+            override in NVS that wins over this choice (takes effect at the next boot).
+            default: Espressif VID, self-powered, INQUIRY "ESP32-P4 USB SD Drive", MAC serial.
+            sandisk: 0781:5571 "SanDisk Cruzer Fit", bus-powered 200 mA (code study A37).
+            stock: esp_tinyusb's own descriptors and INQUIRY strings.
+
+        config BLINK_USB_IDENTITY_DEFAULT
+            bool "default"
+        config BLINK_USB_IDENTITY_SANDISK
+            bool "sandisk"
+        config BLINK_USB_IDENTITY_STOCK
+            bool "stock"
+    endchoice
+
+    config BLINK_USB_UA_ON_ATTACH
+        bool "Report one \"medium may have changed\" after every attach"
+        default n
+        help
+            The media-changed signal a Linux USB gadget raises when its backing file is swapped
+            (S2 fallback). The first TEST UNIT READY after each attach then answers
+            UNIT ATTENTION 28/00 once. NVS override: console "usb ua on|off".
+
+    config BLINK_ALLOW_SYNC_MSC_IO
+        bool "Allow a build with CONFIG_TINYUSB_MSC_ASYNC_IO disabled"
+        default n
+        help
+            Technical approach 3.6 makes asynchronous MSC I/O mandatory and lists "async I/O off"
+            as the first fallback if spike S1's integrity test fails. usb_drive.c refuses to
+            compile without async I/O unless this is set. Use sdkconfig.syncio.defaults, which
+            sets both.
+
+    comment "Card, stills, network"
+
+    config BLINK_SD_FREQ_KHZ
+        int "microSD clock in kHz"
+        range 400 40000
+        default 20000
+        help
+            20 MHz until spike S1 has shown 40 MHz error-free over 1 GB (technical approach 2.3).
+
+    config BLINK_JPEG_TIMEOUT_MS
+        int "Hardware JPEG decoder timeout (ms)"
+        range 20 1000
+        default 100
+
+    comment "Live view (milestone M3)"
+
+    config BLINK_LIVE_ARBITER
+        bool "Serialise the live JPEG decode against LVGL's flush (2D-DMA arbiter)"
+        default y
+        help
+            The JPEG decoder, the PPA rotation in the LVGL port and the panel's frame-buffer
+            copy share one 2D-DMA engine. HomeTiles reports lost PPA transactions when a JPEG
+            decode and a PPA operation overlap on IDF 5.5, and a decoder timeout while another
+            user is queued can stop that user's transfer and freeze LVGL (spike S4 README
+            section 10; technical approach 3.8). With this on, each decode and each LVGL flush
+            take turns (S4 "arb on"). Spike S4 was never run on the board, so this follows the
+            design's stated plan rather than a measurement; the strip redraws rarely, so the
+            cost is small.
+
+    config BLINK_LIVE_VSYNC
+        bool "Start each live decode right after a panel scan-out"
+        default n
+        help
+            S4 "vsync on": the decoder then writes the band ahead of the panel's scan and a
+            frame should not tear, at up to one refresh period (16.6 ms) of extra delay. It
+            replaces the DPI panel's event callbacks (re-registering the LVGL port's flush-ready
+            copy), which S4 lists as the first suspect if the UI stops updating. Off by default,
+            as in S4.
+
+    config BLINK_SNTP_SERVER
+        string "SNTP server (empty = use only the hub's clock)"
+        default "pool.ntp.org"
+        help
+            The hub's register answer sets the clock in any case; SNTP refines it and keeps it
+            hourly. Leave empty to keep the display off the internet entirely.
+
+    config BLINK_HOSTED_FAIL_RESTART_WAIT_S
+        int "After an esp_hosted transport failure, restart at the latest after (s)"
+        range 0 86400
+        default 600
+        help
+            The restart waits for the Sync Module to be write-idle (FR-USB-14); after this many
+            seconds it happens anyway. 0 = wait for idle however long it takes.
+
+    config BLINK_USB_HOST_PORT
+        bool "USB host on the spare full-speed socket (survey what is plugged in)"
+        default y
+        help
+            The socket the silkscreen calls "High speed USB" (the P4's USB-Serial/JTAG port)
+            becomes a full-speed USB host after boot; the console stays on the CH340 UART
+            socket. Not started in safe mode. See usb_host_port.h.
+
+    comment "Wi-Fi link"
+
+    config BLINK_WIFI_COUNTRY
+        string "Wi-Fi country code (two letters; empty = the driver's world-safe default)"
+        default "AU"
+        help
+            The world-safe default only listens on channels 12 and 13, so a weak network there
+            is found only if one of its beacons happens to be heard during the scan. With the
+            right country the display probes those channels actively. Set the country the board
+            is used in (US limits to channels 1-11).
+
+    config BLINK_WIFI_BEACON_TIMEOUT_S
+        int "Drop the link after this many seconds without a beacon"
+        range 3 60
+        default 15
+        help
+            The driver default is 6 s. On a weak link single beacons are missed often; a longer
+            wait rides through short fades instead of dropping and searching again.
+
+endmenu

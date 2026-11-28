@@ -1,0 +1,3 @@
+# Bench session logs (console captures, trace CSVs, hex dumps). The numbers that matter are
+# written up in docs/spike_s1_s2_results_v01.md.
+logs/

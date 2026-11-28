@@ -1,0 +1,20 @@
+# Build context is src/blink_controller/ (see Dockerfile). Allow-list: only what the image needs.
+*
+!hub/pyproject.toml
+!hub/uv.lock
+!hub/README.md
+!hub/blink_hub/
+!hub/blink_push/
+!contract/
+!webapp/
+
+# Never: local installs, build output, test artefacts, caches.
+webapp/node_modules/
+webapp/dist/
+webapp/_*/
+webapp/test-results/
+webapp/playwright-report/
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.*

@@ -1,0 +1,7 @@
+# Spike S4: one factory app, NVS for the Wi-Fi credentials and the PC address,
+# and a core-dump partition so a watchdog reset during the 2 h soak leaves evidence.
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x9000,   0x6000,
+phy_init, data, phy,      0xf000,   0x1000,
+factory,  app,  factory,  0x10000,  4M,
+coredump, data, coredump, 0x410000, 256K,

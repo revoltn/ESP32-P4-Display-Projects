@@ -1,0 +1,16 @@
+# Spike H1. Nothing the tool writes at run time belongs in git.
+
+# Blink session tokens, caps ledger, alias book (owner-only files).
+state/
+# Pictures, video, redacted JSON, result records, H1_RESULTS.md.
+out/
+
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# The repository root ignores *.pem (private keys). This one is a bundle of
+# public CA certificates that the vendored relay client pins; without it the
+# madmachinations live view cannot verify the relay. See its PROVENANCE.md.
+!h1_blink/_vendor/blink_live_client/immis_ca.pem

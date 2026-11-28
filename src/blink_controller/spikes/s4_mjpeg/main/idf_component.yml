@@ -1,0 +1,22 @@
+dependencies:
+  idf: ">=5.5.5"
+  # Shared by path from src/bedside_clock/components (technical approach 3.2), the pattern
+  # src/tool_c6_ota uses. Nothing is copied: the BSP fork has the 10.1" panel, touch and LDO
+  # setup, the LVGL port carries the bounded PPA wait that rev v1.3 silicon needs, and
+  # esp_hosted 2.12.12 matches the firmware on the board's C6.
+  # The BSP's own manifest pulls the GPL touch driver (mangoo1/esp_lcd_touch_gsl3680) from
+  # the registry into managed_components/ (gitignored); it is never vendored here.
+  espressif/esp32_p4_function_ev_board:
+    path: ../../../../bedside_clock/components/espressif__esp32_p4_function_ev_board
+  espressif/esp_lvgl_port:
+    path: ../../../../bedside_clock/components/espressif__esp_lvgl_port
+  espressif/esp_codec_dev:
+    path: ../../../../bedside_clock/components/espressif__esp_codec_dev
+  espressif/esp_hosted:
+    path: ../../../../bedside_clock/components/espressif__esp_hosted
+  # Registry components, pinned exactly (technical approach 3.2). esp_wifi_remote is the
+  # version bedside_clock's dependencies.lock holds, i.e. the one proven with this
+  # esp_hosted copy.
+  espressif/esp_wifi_remote: "==1.6.4"
+  lvgl/lvgl: "==9.5.0"
+  espressif/esp_websocket_client: "==1.8.0"

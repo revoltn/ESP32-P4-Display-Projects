@@ -1,0 +1,9 @@
+# Overlay: the first S1/S2 fallback, "async I/O off" (technical approach 3.6 and 7.1).
+# Use ONLY if spike S1's write-verify through USB fails with the standard build. Storage reads and
+# the deferred writes then run inside the TinyUSB task (the write gate follows), and a failed write
+# is only logged, not reported to the host (esp_tinyusb 3.0.1 README, "MSC async IO").
+#
+#   idf.py -B build_syncio -D SDKCONFIG=build_syncio/sdkconfig ^
+#     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.syncio.defaults" build
+CONFIG_TINYUSB_MSC_ASYNC_IO=n
+CONFIG_BLINK_ALLOW_SYNC_MSC_IO=y

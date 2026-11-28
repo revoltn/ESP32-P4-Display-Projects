@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+# Windows long-path guard (same as src/bedside_clock and the vendor demo)
+set(CMAKE_OBJECT_PATH_MAX 512)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(s1_usb_sd)
