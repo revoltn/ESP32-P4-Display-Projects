@@ -321,6 +321,29 @@ static void hubmsg_config(void)
     CHECK_EQ(c.live.fps_max, 15);
     CHECK_EQ(c.live.quality, 60);
     CHECK(!c.live.auto_open_doorbell);
+    CHECK_EQ(c.live.doorbell_s, 60);                    /* an older hub: system.live without doorbell_s */
+
+    /* system.live.doorbell_s: how long a doorbell-opened session runs. Clamped to 15..300; a wrong
+     * type, null or no live object leave 60; the rest of system.live is the hub's business. It sits
+     * in the same struct as device.live, and either block may come first. */
+    static const struct { const char *doc; int want; } db[] = {
+        { "{\"etag\":\"e\",\"system\":{\"live\":{\"cap_s\":300,\"doorbell_s\":45}},\"device\":{}}", 45 },
+        { "{\"etag\":\"e\",\"device\":{\"live\":{\"auto_open_doorbell\":true}},\"system\":{\"live\":{\"doorbell_s\":90}}}", 90 },
+        { "{\"etag\":\"e\",\"system\":{\"live\":{\"doorbell_s\":5}},\"device\":{}}", 15 },
+        { "{\"etag\":\"e\",\"system\":{\"live\":{\"doorbell_s\":3600}},\"device\":{}}", 300 },
+        { "{\"etag\":\"e\",\"system\":{\"live\":{\"doorbell_s\":\"45\"}},\"device\":{}}", 60 },
+        { "{\"etag\":\"e\",\"system\":{\"live\":{\"doorbell_s\":null}},\"device\":{}}", 60 },
+        { "{\"etag\":\"e\",\"system\":{\"live\":null},\"device\":{}}", 60 },
+        { "{\"etag\":\"e\",\"system\":{\"live\":[45]},\"device\":{}}", 60 },
+        { "{\"etag\":\"e\",\"system\":{},\"device\":{}}", 60 },
+    };
+    for (size_t i = 0; i < sizeof(db) / sizeof(db[0]); i++) {
+        REQUIRE(bc_hubmsg_parse_config(db[i].doc, strlen(db[i].doc), &c) == BC_OK);
+        CHECK_EQ(c.live.doorbell_s, db[i].want);
+    }
+    CHECK(c.live.auto_open_doorbell == false);
+    REQUIRE(bc_hubmsg_parse_config(db[1].doc, strlen(db[1].doc), &c) == BC_OK);
+    CHECK(c.live.auto_open_doorbell);                   /* device.live still read beside it */
 
     /* device.live: read in any order; clamped to the contract's ranges; an unknown fit, a wrong
      * type or no live object at all leave the hub's defaults. */

@@ -3,7 +3,7 @@ import type { CameraCfg } from '../api/types';
 import { DEFAULT_HIGHLIGHTS, autoSelection, cameraIdFor, clipOwner, freeId, matchKey, rebaseCameras, sameCameras, shownOn, summaryFor } from './cameras';
 
 function cam(id: string, overrides: Partial<CameraCfg> = {}): CameraCfg {
-  return { id, name: id, blink_name: id, type: 'camera', order: 1, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS, ...overrides };
+  return { id, name: id, blink_name: id, type: 'camera', order: 1, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS, talk_gain_db: null, ...overrides };
 }
 
 describe('names and ids, as the hub has them', () => {

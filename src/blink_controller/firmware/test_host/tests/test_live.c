@@ -1,7 +1,7 @@
 /*
  * PC tests: live view (milestone M3). The POST /live request and answers, the video socket's
  * text messages, ack and set, the binary frame headers, the JPEG contract check, the audio
- * jitter buffer and the picture ladder.
+ * jitter buffer, the picture ladder and the doorbell limit.
  * SPDX-License-Identifier: MIT
  */
 #include <stdio.h>
@@ -495,6 +495,68 @@ static void live_rate_ladder(void)
     CHECK_EQ(fps, 15);
 }
 
+/* ---- doorbell limit ----------------------------------------------------------------------------- */
+
+static void live_doorbell_limit(void)
+{
+    bc_live_limit_t l;
+
+    /* A tile's session: no limit, a touch changes nothing; the countdown is the hub's. */
+    bc_live_limit_open(&l, false, 60);
+    bc_live_limit_picture(&l, 1000);
+    CHECK_EQ(bc_live_limit_left_s(&l, 1000), -1);
+    CHECK(!bc_live_limit_due(&l, 10000000));
+    CHECK(!bc_live_limit_touch(&l));
+    CHECK_EQ(l.touches, 0);
+    CHECK_EQ(bc_live_countdown_s(290, bc_live_limit_left_s(&l, 5000)), 290);
+
+    /* A press: the clock starts with the first frame, not with the request. */
+    bc_live_limit_open(&l, true, 60);
+    CHECK_EQ(bc_live_limit_left_s(&l, 0), -1);                  /* waking the camera: no picture yet */
+    CHECK(!bc_live_limit_due(&l, 999999));
+    bc_live_limit_picture(&l, 20000);
+    bc_live_limit_picture(&l, 25000);                           /* only the first frame counts */
+    CHECK_EQ(bc_live_limit_left_s(&l, 20000), 60);
+    CHECK_EQ(bc_live_limit_left_s(&l, 20001), 60);              /* rounded up */
+    CHECK_EQ(bc_live_limit_left_s(&l, 21000), 59);
+    CHECK_EQ(bc_live_limit_left_s(&l, 79999), 1);
+    CHECK(!bc_live_limit_due(&l, 79999));
+    CHECK_EQ(bc_live_limit_left_s(&l, 80000), 0);
+    CHECK(bc_live_limit_due(&l, 80000));
+    CHECK(bc_live_limit_due(&l, 900000));
+
+    /* The strip shows the sooner end: the doorbell's 42 s against the hub's 4:50, the hub's when it is
+     * sooner, the doorbell's while the hub has not said yet. */
+    CHECK_EQ(bc_live_countdown_s(290, bc_live_limit_left_s(&l, 38000)), 42);
+    CHECK_EQ(bc_live_countdown_s(10, 42), 10);
+    CHECK_EQ(bc_live_countdown_s(-1, 42), 42);
+    CHECK_EQ(bc_live_countdown_s(-1, -1), -1);
+
+    /* Someone touches the screen: an ordinary session from then on, to the hub's cap. */
+    CHECK(bc_live_limit_touch(&l));
+    CHECK(!bc_live_limit_touch(&l));                            /* once */
+    CHECK_EQ(l.touches, 1);
+    CHECK_EQ(bc_live_limit_left_s(&l, 30000), -1);
+    CHECK(!bc_live_limit_due(&l, 900000));
+    CHECK_EQ(bc_live_countdown_s(250, bc_live_limit_left_s(&l, 30000)), 250);
+
+    /* A touch before the first frame converts it too. */
+    bc_live_limit_open(&l, true, 60);
+    CHECK(bc_live_limit_touch(&l));
+    bc_live_limit_picture(&l, 1000);
+    CHECK(!bc_live_limit_due(&l, 1000000));
+
+    /* The limit is clamped to 15..300; 0 (not configured) is the default 60. */
+    static const struct { unsigned in, want; } lim[] = { { 0, 60 }, { 1, 15 }, { 15, 15 }, { 45, 45 }, { 300, 300 }, { 301, 300 }, { 65535, 300 } };
+    for (size_t i = 0; i < sizeof(lim) / sizeof(lim[0]); i++) {
+        bc_live_limit_open(&l, true, lim[i].in);
+        CHECK_EQ(l.limit_s, lim[i].want);
+        bc_live_limit_picture(&l, 0);
+        CHECK_EQ(bc_live_limit_left_s(&l, 0), (long long)lim[i].want);
+        CHECK(bc_live_limit_due(&l, (bc_ms_t)lim[i].want * 1000u));
+    }
+}
+
 void suite_live(void)
 {
     RUN(live_request_and_start);
@@ -505,4 +567,5 @@ void suite_live(void)
     RUN(live_jpeg_check);
     RUN(live_jitter);
     RUN(live_rate_ladder);
+    RUN(live_doorbell_limit);
 }

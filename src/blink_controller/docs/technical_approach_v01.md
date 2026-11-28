@@ -843,6 +843,11 @@ the code study's sources.
   nothing goes to Blink before the user unmutes it; when the camera sends no audio-config answer
   within 5 s the hub logs it and sends audio anyway; every step logs a `talk:` line. The display
   has no microphone path yet.
+- **Status 2026-11-28:** the first try at the doorbell was silent, though the official app's talk
+  plays through it. Projects that have been heard at Blink cameras (no doorbell yet) turn off FFmpeg's
+  PNS and restart the audio sequence at 0 each press. The hub now has named uplink variants
+  (`BLINK_HUB_TALK_VARIANT`, or an admin's per-unmute pick) and logs every relay control message
+  during talk: [talk_uplink_research_v01.md](talk_uplink_research_v01.md).
 
 ### 5.8 Push events
 

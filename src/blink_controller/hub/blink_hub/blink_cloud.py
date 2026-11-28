@@ -793,6 +793,7 @@ class _CloudLive(LiveUpstream):
         found = _SERIAL_IN_RELAY.search(self._server)
         self._serial = found.group(1) if found else str(device.serial)  # B28
         self._stream: ImmisStream | None = None
+        self._last_stream: ImmisStream | None = None  # kept by close() so talk can still log what came
         self._closed = False
         self.token_used: str | None = None  # "real" or "empty", for the log
         self._audio_seq = IMMIS_AUDIO_SEQUENCE_START
@@ -855,15 +856,22 @@ class _CloudLive(LiveUpstream):
             raise BlinkUnavailable("talk_failed", "the relay did not take the audio") from None
 
     async def talk_start(self, wait_s: float) -> bytes | None:
+        # The camera sends 0x18 (and 0x0C) at session start too (Teethree89 PR #29), so only a message
+        # that arrives after this start counts as the answer; the 0x0C kept from earlier does not.
         stream, writer = self._talk_writer()
-        event = getattr(stream, "audio_config_event", None)
+        mark = getattr(stream, "control_total", 0)
         self._talk_starts += 1
         await self._talk_write(writer, immis_message(IMMIS_SESSION_COMMAND, IMMIS_START_AUDIO))
-        if event is None:
-            return None
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(event.wait(), wait_s)
-        return getattr(stream, "audio_config", None)
+        deadline = time.monotonic() + wait_s
+        while True:
+            total, fresh = self.talk_observed(mark)
+            for _, kind, head in fresh:
+                if kind in (0x0C, 0x18):
+                    return head
+            mark = total
+            if time.monotonic() >= deadline or self._stream is not stream:
+                return None
+            await asyncio.sleep(0.02)
 
     async def talk_send(self, adts_frame: bytes) -> None:
         _, writer = self._talk_writer()
@@ -872,13 +880,30 @@ class _CloudLive(LiveUpstream):
         self._talk_bytes += len(adts_frame)
         await self._talk_write(writer, immis_message(IMMIS_AUDIO, self._audio_seq, adts_frame))
 
+    async def talk_raw(self, message: bytes) -> None:
+        _, writer = self._talk_writer()
+        if message[:1] == bytes([IMMIS_AUDIO]) and len(message) >= 9:
+            self._audio_seq = int.from_bytes(message[1:5], "big")
+            self._talk_frames += 1
+            self._talk_bytes += len(message) - 9
+        await self._talk_write(writer, message)
+
     async def talk_stop(self) -> None:
         with contextlib.suppress(BlinkUnavailable):
             _, writer = self._talk_writer()
             await self._talk_write(writer, immis_message(IMMIS_SESSION_COMMAND, IMMIS_STOP_AUDIO))
 
+    def talk_observed(self, after: int) -> tuple[int, list[tuple[float, int, bytes]]]:
+        stream = self._stream or self._last_stream
+        total = int(getattr(stream, "control_total", 0) or 0)
+        ring = list(getattr(stream, "control", None) or ())
+        if total < after:  # a new relay connection (the empty-token retry) restarted the count
+            after = 0
+        new = min(total - after, len(ring))
+        return total, ring[len(ring) - new:] if new > 0 else []
+
     def talk_diagnostics(self) -> dict[str, Any]:
-        kinds = getattr(self._stream, "kinds_seen", None) or {}
+        kinds = getattr(self._stream or self._last_stream, "kinds_seen", None) or {}
         return {
             "start_commands": self._talk_starts, "frames": self._talk_frames, "bytes": self._talk_bytes,
             "last_sequence": self._audio_seq, "token": self.token_used,
@@ -890,6 +915,7 @@ class _CloudLive(LiveUpstream):
             return
         self._closed = True
         stream, self._stream = self._stream, None
+        self._last_stream = stream or self._last_stream
         try:
             if stream is not None:
                 writer = stream.writer

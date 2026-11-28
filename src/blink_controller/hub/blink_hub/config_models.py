@@ -24,6 +24,7 @@ DEVICE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
 WINDOW_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$"
 WINDOW_OR_EMPTY_PATTERN = r"^(([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d)?$"
 CLOCK_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"
+TALK_GAIN_MAX_DB = 24  # talk.py clamps a per-unmute value to the same range
 
 Ident = Annotated[str, Field(pattern=ID_PATTERN)]
 DeviceId = Annotated[str, Field(pattern=DEVICE_ID_PATTERN)]
@@ -86,6 +87,12 @@ class CameraCfg(Model):
         default=CameraHighlightsCfg(),
         description="Tile highlights for this camera: doorbell press, immediate movement and a fresh clip, each on or off with its own seconds.",
     )
+    talk_gain_db: int | None = Field(
+        default=None, ge=0, le=TALK_GAIN_MAX_DB,
+        description="Talk loudness for this camera: how many dB the hub boosts the browser's microphone before it goes to the "
+        "camera's speaker (compressed and limited, so it does not clip). Empty = system.live.talk_gain_db. "
+        "Only cameras that can talk use it.",
+    )
 
 
 class SnapshotsCfg(Model):
@@ -99,6 +106,18 @@ class LiveCfg(Model):
     rest_s: int = Field(default=60, ge=0)
     opens_per_hour: int = Field(default=40, ge=1)
     linger_s: int = Field(default=8, ge=0)
+    doorbell_s: int = Field(
+        default=60, ge=15, le=300,
+        description="A live view opened BY a doorbell press (a display with device.live.auto_open_doorbell, or a browser "
+        "with 'Open live view when the doorbell is pressed') closes by itself after this many seconds of picture, unless "
+        "someone touches it; then it runs to cap_s like any other. The hub never starts a live view on a press itself.",
+    )
+    talk_gain_db: int = Field(
+        default=12, ge=0, le=TALK_GAIN_MAX_DB,
+        description="Talk loudness for every camera without its own (Settings, Cameras): dB the hub boosts the browser's "
+        "microphone by before it goes to the camera's speaker, with a compressor and a limiter so it does not clip. "
+        "0 = as the browser sends it. Takes effect at the next unmute.",
+    )
 
 
 class StillsCfg(Model):
@@ -336,7 +355,11 @@ class DeviceLiveCfg(Model):
     fit: Literal["contain", "cover"] = "contain"
     fps_max: int = Field(default=15, ge=1, le=15)
     quality: int = Field(default=60, ge=30, le=90)
-    auto_open_doorbell: bool = False
+    auto_open_doorbell: bool = Field(
+        default=False,
+        description="A doorbell press opens that camera's live view on this display (when nothing else runs). It closes "
+        "after system.live.doorbell_s unless the screen is touched.",
+    )
 
 
 class DeviceScreenCfg(Model):

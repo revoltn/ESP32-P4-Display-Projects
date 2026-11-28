@@ -7,6 +7,10 @@
 #   - packets() treats message type 0x0C (audio config) as a fixed 9-byte message with no
 #     payload, as blinkpy PR #1303 does, keeps it in ``audio_config`` and sets
 #     ``audio_config_event``; it counts every other message type it skips in ``kinds_seen``.
+# Modified for blink_controller talk diagnostics on 2026-11-28:
+#   - packets() also keeps the newest 64 messages other than media (0x00) and auth (0x06),
+#     0x0C included, in ``control`` as (monotonic time, type, first 16 bytes of header and
+#     payload) and counts them in ``control_total``. Nothing it yields or sends changed.
 # Everything else is upstream at ef2a7fd3963e69c965ffb5c419e6a08cb7d83179.
 
 import asyncio
@@ -16,6 +20,8 @@ import ipaddress
 import socket
 import ssl
 import struct
+import time
+from collections import deque
 from collections.abc import AsyncIterator
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -123,6 +129,13 @@ class ImmisStream:
         self.audio_config: bytes | None = None
         self.audio_config_event = asyncio.Event()
         self.kinds_seen: dict[int, int] = {}
+        # blink_controller talk diagnostics: the newest control messages, with their arrival time.
+        self.control: deque[tuple[float, int, bytes]] = deque(maxlen=64)
+        self.control_total = 0
+
+    def _note(self, kind: int, data: bytes) -> None:
+        self.control.append((time.monotonic(), kind, bytes(data[:16])))
+        self.control_total += 1
 
     async def __aenter__(self):
         try:
@@ -191,12 +204,14 @@ class ImmisStream:
                         # blink_controller talk: fixed 9 bytes, no payload (blinkpy PR #1303).
                         self.audio_config = head
                         self.audio_config_event.set()
+                        self._note(kind, head)
                         continue
                     if size > MAX_FRAME:
                         raise BlinkError("Oversized IMMIS packet")
                     payload = await self.reader.readexactly(size)
                 if kind not in (0x00, 0x06):
                     self.kinds_seen[kind] = self.kinds_seen.get(kind, 0) + 1
+                    self._note(kind, head + payload[:7])
                 if kind == 0x06 and size == 0:
                     authenticated = True
                 elif kind == 0 and payload:

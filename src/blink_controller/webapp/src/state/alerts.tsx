@@ -1,6 +1,7 @@
 // Alerts as the page sees them: the unread count (nav badge and page title), toasts, the dashboard
 // tile highlight, the alert sound and the optional desktop notification, and the notice that
-// the sign-in ran out (so alerts never stop silently). It listens to the one socket through
+// the sign-in ran out (so alerts never stop silently), and the page's one live view (which camera, and
+// whether a doorbell press opened it: lib/doorbellLive.ts). It listens to the one socket through
 // useLive; the hub's messages are hints and /alerts/state is the truth for the counts.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
@@ -9,6 +10,7 @@ import { ApiError } from '../api/client';
 import { api } from '../api/endpoints';
 import type { AlertsState } from '../api/types';
 import { chime as sharedChime, DESKTOP_KEY, readPref, SOUND_KEY, writePref, type Chime } from '../lib/chime';
+import { AUTO_LIVE_KEY, autoOpenSkip } from '../lib/doorbellLive';
 import {
   DEFAULT_HL,
   EMPTY_HIGHLIGHTS,
@@ -27,6 +29,15 @@ import { useLive, useLiveStatus } from './live';
 
 export type DesktopPermission = 'unsupported' | 'default' | 'granted' | 'denied';
 
+/** The one live view on the page (components/LiveHost.tsx shows it over whatever page is open). */
+export interface LiveRequest {
+  /** New for every view, so a view for another press starts afresh. */
+  seq: number;
+  camera: string;
+  /** Opened by a doorbell press (this browser's auto-open): it closes by itself unless someone uses it. */
+  byDoorbell: boolean;
+}
+
 export interface AlertsValue {
   /** The last /alerts/state, null until it loads (or when the hub is older than N1a). */
   state: AlertsState | null;
@@ -41,6 +52,10 @@ export interface AlertsValue {
   clearHighlight: (camera: string) => void;
   sound: { on: boolean; unlocked: boolean; setOn: (on: boolean) => void; enable: () => Promise<void>; test: () => void };
   desktop: { permission: DesktopPermission; on: boolean; setOn: (on: boolean) => Promise<void> };
+  /** Live view: a tile, a toast's Watch live, or a doorbell press (when autoLive is on) opens it; one at a time. */
+  live: { request: LiveRequest | null; open: (camera: string) => void; close: () => void };
+  /** This browser's "Open live view when the doorbell is pressed" (default off). */
+  autoLive: { on: boolean; setOn: (on: boolean) => void };
   signedOut: boolean;
 }
 
@@ -56,6 +71,8 @@ const INERT: AlertsValue = {
   clearHighlight: NO_OP,
   sound: { on: false, unlocked: false, setOn: NO_OP, enable: async () => undefined, test: NO_OP },
   desktop: { permission: 'unsupported', on: false, setOn: async () => undefined },
+  live: { request: null, open: NO_OP, close: NO_OP },
+  autoLive: { on: false, setOn: NO_OP },
   signedOut: false,
 };
 
@@ -110,11 +127,19 @@ export function AlertsProvider({ children, chime = sharedChime }: AlertsProvider
   const [desktopOn, setDesktopOnState] = useState(() => readPref(DESKTOP_KEY) === 'on');
   const [permission, setPermission] = useState<DesktopPermission>(permissionNow);
   const [signedOut, setSignedOut] = useState(false);
+  const [autoLiveOn, setAutoLiveState] = useState(() => readPref(AUTO_LIVE_KEY) === 'on');
+  const [liveReq, setLiveReq] = useState<LiveRequest | null>(null);
 
   const soundOnRef = useRef(soundOn);
   soundOnRef.current = soundOn;
   const desktopRef = useRef({ on: desktopOn, permission });
   desktopRef.current = { on: desktopOn, permission };
+  const autoLiveRef = useRef(autoLiveOn);
+  autoLiveRef.current = autoLiveOn;
+  // Also set at once by open/close, so two messages in one tick see the view the first one opened.
+  const liveReqRef = useRef(liveReq);
+  liveReqRef.current = liveReq;
+  const liveSeq = useRef(0);
   // Each camera's highlight seconds, from the camera list every viewer may read (Settings, Cameras).
   const cameraHl = useRef(new Map<string, CameraHl>());
   const hlFor = (camera: string): CameraHl => cameraHl.current.get(camera) ?? DEFAULT_HL;
@@ -198,6 +223,25 @@ export function AlertsProvider({ children, chime = sharedChime }: AlertsProvider
     loadCameraHl();
   }, [loadCameraHl]);
 
+  // ---- live view: one at a time, over whatever page is open ----------------------------------------------
+
+  const openLive = useCallback((camera: string, byDoorbell: boolean) => {
+    const cur = liveReqRef.current;
+    // The same camera again keeps its session; asking for it by hand makes a doorbell-opened view an ordinary one.
+    const next: LiveRequest = cur && cur.camera === camera ? { ...cur, byDoorbell: cur.byDoorbell && byDoorbell } : { seq: ++liveSeq.current, camera, byDoorbell };
+    liveReqRef.current = next;
+    setLiveReq(next);
+  }, []);
+  const openLiveByHand = useCallback((camera: string) => openLive(camera, false), [openLive]);
+  const closeLive = useCallback(() => {
+    liveReqRef.current = null;
+    setLiveReq(null);
+  }, []);
+  const setAutoLive = useCallback((on: boolean) => {
+    setAutoLiveState(on);
+    writePref(AUTO_LIVE_KEY, on ? 'on' : 'off');
+  }, []);
+
   // ---- messages -----------------------------------------------------------------------------------------
 
   const announce = useCallback(
@@ -211,6 +255,20 @@ export function AlertsProvider({ children, chime = sharedChime }: AlertsProvider
       const doorbellAgain = toast.kind === 'doorbell' && now - (lastDoorbell.current.get(toast.camera) ?? -Infinity) < 30_000;
       if (toast.kind === 'doorbell') lastDoorbell.current.set(toast.camera, now);
       dispatchToasts({ type: 'push', toast });
+      // A press may open its live view: only when this browser asked for it, the page is in view, nothing is
+      // live yet, and it is a fresh press. A hidden tab gets the toast and the sound only. The hub may refuse
+      // (rest time, opens per hour); the view then says why, like a tap on the tile.
+      if (toast.kind === 'doorbell') {
+        const skip = autoOpenSkip({
+          on: autoLiveRef.current,
+          visible: document.visibilityState === 'visible',
+          liveOpen: liveReqRef.current !== null,
+          repeat: repeat || doorbellAgain,
+          tsS: msg.ts,
+          nowMs: now,
+        });
+        if (skip === null) openLive(msg.camera, true);
+      }
       if (msg.t === 'alert') dispatchHl({ type: 'alert', msg, now, hl: hlFor(msg.camera) });
       else dispatchHl({ type: 'doorbell', msg, now, hl: hlFor(msg.camera) });
       if (!repeat && !doorbellAgain) {
@@ -234,7 +292,7 @@ export function AlertsProvider({ children, chime = sharedChime }: AlertsProvider
       }
       refresh();
     },
-    [chime, navigate, refresh],
+    [chime, navigate, refresh, openLive],
   );
 
   useLive((signal) => {
@@ -411,9 +469,11 @@ export function AlertsProvider({ children, chime = sharedChime }: AlertsProvider
       clearHighlight,
       sound: { on: soundOn, unlocked, setOn: setSoundOn, enable: enableSound, test: testSound },
       desktop: { permission, on: desktopOn && permission === 'granted', setOn: setDesktop },
+      live: { request: liveReq, open: openLiveByHand, close: closeLive },
+      autoLive: { on: autoLiveOn, setOn: setAutoLive },
       signedOut,
     }),
-    [state, unread, refresh, toasts, dismissToast, highlight, nowMs, clearHighlight, soundOn, unlocked, setSoundOn, enableSound, testSound, permission, desktopOn, setDesktop, signedOut],
+    [state, unread, refresh, toasts, dismissToast, highlight, nowMs, clearHighlight, soundOn, unlocked, setSoundOn, enableSound, testSound, permission, desktopOn, setDesktop, liveReq, openLiveByHand, closeLive, autoLiveOn, setAutoLive, signedOut],
   );
   return <AlertsContext.Provider value={value}>{children}</AlertsContext.Provider>;
 }

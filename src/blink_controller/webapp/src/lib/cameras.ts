@@ -31,6 +31,15 @@ export function validHighlightSeconds(s: number): boolean {
   return Number.isInteger(s) && s >= HL_MIN_S && s <= HL_MAX_S;
 }
 
+/** Talk loudness in dB (hub config_models: system.live.talk_gain_db, cameras[].talk_gain_db). */
+export const TALK_GAIN_MAX_DB = 24;
+export const DEFAULT_TALK_GAIN_DB = 12;
+
+/** True for a camera's own talk loudness the hub accepts; null means "as all cameras". */
+export function validTalkGain(db: number | null | undefined): boolean {
+  return db === null || db === undefined || (Number.isInteger(db) && db >= 0 && db <= TALK_GAIN_MAX_DB);
+}
+
 /** Tiles on a display's summary screen (firmware BC_TILES_MAX). */
 export const DISPLAY_TILES = 4;
 

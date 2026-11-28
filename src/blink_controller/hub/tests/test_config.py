@@ -251,6 +251,38 @@ async def test_device_config_carries_the_posix_rule_and_its_own_entry(running):
         assert (await dev.get("/api/v1/device/config")).json()["system"]["tz_posix"] == "AEST-10AEDT,M10.1.0,M4.1.0/3"
 
 
+def test_the_doorbell_live_limit_defaults_to_60_s_and_stays_within_15_to_300(tmp_path):
+    store = make_store(tmp_path)
+    assert store.doc.system.live.doorbell_s == 60
+    assert read_json(store.path)["system"]["live"]["doorbell_s"] == 60
+    for bad in (14, 301, "soon"):
+        with pytest.raises(ConfigInvalid) as caught:
+            store.patch({"system": {"live": {"doorbell_s": bad}}}, if_match=None, actor="test")
+        assert any(err["loc"] == "system.live.doorbell_s" for err in caught.value.errors), caught.value.errors
+    for good in (15, 300):
+        store.patch({"system": {"live": {"doorbell_s": good}}}, if_match=None, actor="test")
+        assert store.doc.system.live.doorbell_s == good
+    assert store.doc.system.live.cap_s == 300  # the general cap is untouched
+    # A document written before the key existed loads with the default.
+    hand_edit(store, lambda d: d["system"]["live"].pop("doorbell_s"))
+    assert store.check_disk() == "accepted"
+    assert store.doc.system.live.doorbell_s == 60
+
+
+async def test_every_role_reads_the_doorbell_limit_on_me_and_the_display_on_its_config(running):
+    running.trust_proxy()
+    async with running.web_client(role="viewer") as viewer, running.device_client() as dev:
+        assert (await viewer.get("/api/v1/config")).status_code == 403
+        assert (await viewer.get("/api/v1/me")).json()["live_doorbell_s"] == 60
+        live = (await dev.get("/api/v1/device/config")).json()["system"]["live"]
+        assert live["doorbell_s"] == 60 and live["cap_s"] == 300
+        assert all(len(key) < 24 for key in live)  # the display's JSON reader keeps keys under 24 characters
+
+        running.hub.config.patch({"system": {"live": {"doorbell_s": 45}}}, if_match=None, actor="test")
+        assert (await viewer.get("/api/v1/me")).json()["live_doorbell_s"] == 45
+        assert (await dev.get("/api/v1/device/config")).json()["system"]["live"]["doorbell_s"] == 45
+
+
 async def test_device_may_patch_its_entry_and_shared_settings_but_nothing_else(running):
     async with running.device_client() as dev:
         etag = (await dev.get("/api/v1/device/config")).headers["etag"]

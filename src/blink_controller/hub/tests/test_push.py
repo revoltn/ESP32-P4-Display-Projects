@@ -284,6 +284,9 @@ async def test_a_press_becomes_an_event_a_doorbell_message_and_one_receipt(make_
         push = (await web.get("/api/v1/system")).json()["push"]
     assert push["counts"]["doorbell_press"] == 1 and push["recent"][0]["outcome"] == "announced"
     assert 0 < push["recent"][0]["age_s"] < 10 and push["last_push_age_s"] is not None
+    # A press never starts a live view by itself: only a display or a browser that asks does (B33).
+    assert hub.live.active() == [] and hub.live.started_total == 0
+    assert not any(r["path"].endswith("/liveview") for r in fake.requests)
 
 
 async def test_a_second_press_within_90_seconds_and_a_redelivery_make_nothing_new(make_push_hub):

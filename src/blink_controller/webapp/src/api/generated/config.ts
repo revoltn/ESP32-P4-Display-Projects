@@ -236,6 +236,12 @@ export interface components {
              *     }
              */
             highlights: components["schemas"]["CameraHighlightsCfg"];
+            /**
+             * Talk Gain Db
+             * @description Talk loudness for this camera: how many dB the hub boosts the browser's microphone before it goes to the camera's speaker (compressed and limited, so it does not clip). Empty = system.live.talk_gain_db. Only cameras that can talk use it.
+             * @default null
+             */
+            talk_gain_db: number | null;
         };
         /**
          * CameraHighlightsCfg
@@ -413,6 +419,7 @@ export interface components {
             quality: number;
             /**
              * Auto Open Doorbell
+             * @description A doorbell press opens that camera's live view on this display (when nothing else runs). It closes after system.live.doorbell_s unless the screen is touched.
              * @default false
              */
             auto_open_doorbell: boolean;
@@ -598,6 +605,18 @@ export interface components {
              * @default 8
              */
             linger_s: number;
+            /**
+             * Doorbell S
+             * @description A live view opened BY a doorbell press (a display with device.live.auto_open_doorbell, or a browser with 'Open live view when the doorbell is pressed') closes by itself after this many seconds of picture, unless someone touches it; then it runs to cap_s like any other. The hub never starts a live view on a press itself.
+             * @default 60
+             */
+            doorbell_s: number;
+            /**
+             * Talk Gain Db
+             * @description Talk loudness for every camera without its own (Settings, Cameras): dB the hub boosts the browser's microphone by before it goes to the camera's speaker, with a compressor and a limiter so it does not clip. 0 = as the browser sends it. Takes effect at the next unmute.
+             * @default 12
+             */
+            talk_gain_db: number;
         };
         /**
          * ObjectsCfg
@@ -815,7 +834,9 @@ export interface components {
              *       "cap_s": 300,
              *       "rest_s": 60,
              *       "opens_per_hour": 40,
-             *       "linger_s": 8
+             *       "linger_s": 8,
+             *       "doorbell_s": 60,
+             *       "talk_gain_db": 12
              *     }
              */
             live: components["schemas"]["LiveCfg"];
@@ -1012,9 +1033,11 @@ export interface components {
              *       },
              *       "live": {
              *         "cap_s": 300,
+             *         "doorbell_s": 60,
              *         "linger_s": 8,
              *         "opens_per_hour": 40,
-             *         "rest_s": 60
+             *         "rest_s": 60,
+             *         "talk_gain_db": 12
              *       },
              *       "detection": {
              *         "background": {

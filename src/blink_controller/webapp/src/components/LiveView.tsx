@@ -13,6 +13,7 @@ import {
 import { describeError } from '../api/endpoints';
 import type { MicFactory, TalkSocketFactory } from '../api/talk';
 import type { HighlightKind } from '../lib/alerts';
+import { autoCloseLeftS, autoCloseText, type AutoClose } from '../lib/doorbellLive';
 import { useLive } from '../state/live';
 import { TalkControl } from './TalkControl';
 
@@ -32,6 +33,11 @@ export interface LiveViewProps {
   /** Which colour the live view's border takes while a tile highlight is on. */
   highlightKind?: HighlightKind;
   onClose: () => void;
+  /**
+   * Opened by a doorbell press: after limitS seconds of picture (or of a refusal on screen) onTimeUp is called,
+   * unless someone used the view first (a click, tap or key inside it). Absent = an ordinary view.
+   */
+  autoClose?: { limitS: number; onTimeUp: () => void };
   /** Tests pass their own player, microphone and talk socket. */
   playerFactory?: PlayerFactory;
   micFactory?: MicFactory;
@@ -43,7 +49,7 @@ export interface LiveViewProps {
  * never starts by itself, stops when the tab is hidden, and the hub ends it 8 s after the last
  * viewer left or at Blink's 5-minute limit.
  */
-export function LiveView({ cameraId, cameraName, poster, highlighted = false, highlightKind = 'doorbell', onClose, playerFactory = mpegtsPlayer, micFactory, talkSocketFactory }: LiveViewProps) {
+export function LiveView({ cameraId, cameraName, poster, highlighted = false, highlightKind = 'doorbell', onClose, autoClose, playerFactory = mpegtsPlayer, micFactory, talkSocketFactory }: LiveViewProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'asking' });
   const [info, setInfo] = useState<LiveViewInfo | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
@@ -52,6 +58,11 @@ export function LiveView({ cameraId, cameraName, poster, highlighted = false, hi
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<LivePlayer | null>(null);
   const sidRef = useRef<string | null>(null);
+  const [auto, setAuto] = useState<AutoClose>({ kind: 'waiting' });
+  const [autoNow, setAutoNow] = useState(() => Date.now());
+  const timeUp = useRef(autoClose?.onTimeUp);
+  timeUp.current = autoClose?.onTimeUp;
+  const limitS = autoClose?.limitS ?? 0;
 
   const dropPlayer = useCallback(() => {
     playerRef.current?.destroy();
@@ -142,6 +153,32 @@ export function LiveView({ cameraId, cameraName, poster, highlighted = false, hi
     return () => window.clearInterval(timer);
   }, [phase.kind]);
 
+  // A doorbell-opened view: the clock starts with the picture, or with the end/refusal text, whichever comes first.
+  const autoOn = autoClose !== undefined;
+  useEffect(() => {
+    if (!autoOn || auto.kind !== 'waiting' || (phase.kind !== 'streaming' && phase.kind !== 'over')) return;
+    const from = Date.now();
+    setAutoNow(from);
+    setAuto({ kind: 'counting', from });
+  }, [autoOn, auto.kind, phase.kind]);
+  useEffect(() => {
+    if (!autoOn || auto.kind !== 'counting') return;
+    const tick = () => {
+      const now = Date.now();
+      setAutoNow(now);
+      if (autoCloseLeftS(auto, limitS, now) === 0) {
+        window.clearInterval(timer);
+        timeUp.current?.();
+      }
+    };
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [autoOn, auto, limitS]);
+  // Someone is watching: any click, tap or key inside the view keeps it open.
+  const stayOpen = () => {
+    if (autoOn && auto.kind !== 'staying') setAuto({ kind: 'staying' });
+  };
+
   // A hidden tab would keep the camera awake for nobody (ha-blink-plus "Being nice").
   useEffect(() => {
     const hide = () => {
@@ -185,6 +222,8 @@ export function LiveView({ cameraId, cameraName, poster, highlighted = false, hi
         aria-modal="true"
         aria-label={`Live view: ${cameraName}`}
         onClick={(e) => e.stopPropagation()}
+        onPointerDownCapture={stayOpen}
+        onKeyDownCapture={stayOpen}
       >
         <div className="liveview-head">
           <h2>{cameraName}</h2>
@@ -192,6 +231,11 @@ export function LiveView({ cameraId, cameraName, poster, highlighted = false, hi
             {status}
           </span>
         </div>
+        {autoOn && (
+          <p className={`liveview-auto${auto.kind === 'staying' ? ' is-staying' : ''}`} data-testid="live-auto" role="status">
+            {autoCloseText(auto, limitS, autoNow)}
+          </p>
+        )}
         <div className={`liveview-stage${highlighted ? ' liveview-hl' : ''}`} data-highlighted={highlighted ? 'true' : undefined}>
           <video ref={videoRef} poster={poster} playsInline aria-label={`Live video from ${cameraName}`} />
           {phase.kind !== 'streaming' && phase.kind !== 'over' && <div className="liveview-spinner" aria-hidden="true" />}
@@ -235,6 +279,7 @@ export function LiveView({ cameraId, cameraName, poster, highlighted = false, hi
           <TalkControl
             talkWs={info.talk_ws}
             ready={phase.kind === 'streaming'}
+            cameraId={cameraId}
             {...(micFactory ? { micFactory } : {})}
             {...(talkSocketFactory ? { socketFactory: talkSocketFactory } : {})}
           />

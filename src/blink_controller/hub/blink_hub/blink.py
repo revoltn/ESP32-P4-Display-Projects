@@ -54,15 +54,25 @@ class LiveUpstream(ABC):
     # ---- talk (experimental, technical approach 5.7): a client without it keeps these defaults ----
 
     async def talk_start(self, wait_s: float) -> bytes | None:
-        """Ask the camera to take audio; returns its audio-config message, or None if none came in ``wait_s``."""
+        """Ask the camera to take audio; returns the first 0x0C or 0x18 message that arrives after the
+        request (its first 16 bytes), or None if none came in ``wait_s``."""
         raise BlinkUnavailable("talk_unavailable", "talking to this camera is not available")
 
     async def talk_send(self, adts_frame: bytes) -> None:
-        """One AAC-LC ADTS frame to the camera's speaker."""
+        """One AAC-LC ADTS frame to the camera's speaker (blinkpy PR #1303's numbering)."""
+        raise BlinkUnavailable("talk_unavailable", "talking to this camera is not available")
+
+    async def talk_raw(self, message: bytes) -> None:
+        """One whole relay message built by talk.py (its uplink variants): type, sequence, length, payload."""
         raise BlinkUnavailable("talk_unavailable", "talking to this camera is not available")
 
     async def talk_stop(self) -> None:
         """Tell the camera audio is no longer coming. Never raises."""
+
+    def talk_observed(self, after: int) -> tuple[int, list[tuple[float, int, bytes]]]:
+        """Control messages from the relay: (how many so far, those after number ``after`` as
+        (monotonic time, type, first 16 bytes)). Still answers after the live view closed."""
+        return 0, []
 
     def talk_diagnostics(self) -> dict[str, Any]:
         """Anything worth one log line when talk ends (message types seen, frames sent)."""

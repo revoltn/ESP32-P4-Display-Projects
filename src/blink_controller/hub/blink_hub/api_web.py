@@ -101,6 +101,11 @@ class Me(BaseModel):
     hub_version: str
     blink: messages.BlinkState
     caps: dict[str, bool]
+    live_doorbell_s: int = Field(
+        default=60,
+        description="system.live.doorbell_s, for every role: seconds a live view opened by a doorbell press runs before it "
+        "closes by itself (GET /config is admin-only).",
+    )
 
 
 class TimelineLabel(BaseModel):
@@ -306,9 +311,11 @@ WEB_WS = {
             "picture is streaming. Binary messages are PCM, 16 kHz mono s16le, 20 ms (640 bytes) each, used "
             "only while the microphone is on; {\"t\":\"mic\",\"on\":false} mutes it. The hub answers with "
             "{\"t\":\"talk\",\"state\":\"muted\"|\"arming\"|\"live\"|\"error\",\"reason\"?,\"detail\"?,"
-            "\"camera_answered\"?}. The hub encodes AAC-LC and sends it on the live view's relay connection "
-            "with the framing of blinkpy PR #1303, which no one has yet confirmed is heard at a camera. "
-            "Talk ends with the live view."
+            "\"camera_answered\"?}. The hub encodes AAC-LC (louder by system.live.talk_gain_db or the camera's "
+            "talk_gain_db) and sends it on the live view's relay connection with the uplink variant pts90k, heard "
+            "at a Blink Video Doorbell on 2026-11-28. Admins only: the first message lists the uplink variants "
+            "(variants, variant) and the camera's loudness (gain, gain_from, gain_max), and an unmute may carry "
+            "\"variant\" and \"gain\" (dB, 0-24) for that unmute; a viewer's are ignored. Talk ends with the live view."
         ),
         "client_to_server": None,
         "server_to_client": None,
@@ -382,7 +389,7 @@ def create_web_app(hub: Hub) -> FastAPI:
         return Me(
             user=user.user, name=user.name, email=user.email, role=user.role, break_glass=user.break_glass,  # type: ignore[arg-type]
             timezone=doc.system.timezone, public_url=doc.webapp.public_url, hub_version=__version__,
-            blink=hub.blink.state, caps=hub.blink.caps,
+            blink=hub.blink.state, caps=hub.blink.caps, live_doorbell_s=doc.system.live.doorbell_s,
         )
 
     # ---- cameras ------------------------------------------------------------------------------------

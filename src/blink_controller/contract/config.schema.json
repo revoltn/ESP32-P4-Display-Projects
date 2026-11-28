@@ -341,6 +341,21 @@
             }
           },
           "description": "Tile highlights for this camera: doorbell press, immediate movement and a fresh clip, each on or off with its own seconds."
+        },
+        "talk_gain_db": {
+          "anyOf": [
+            {
+              "maximum": 24,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Talk loudness for this camera: how many dB the hub boosts the browser's microphone before it goes to the camera's speaker (compressed and limited, so it does not clip). Empty = system.live.talk_gain_db. Only cameras that can talk use it.",
+          "title": "Talk Gain Db"
         }
       },
       "required": [
@@ -567,6 +582,7 @@
         },
         "auto_open_doorbell": {
           "default": false,
+          "description": "A doorbell press opens that camera's live view on this display (when nothing else runs). It closes after system.live.doorbell_s unless the screen is touched.",
           "title": "Auto Open Doorbell",
           "type": "boolean"
         }
@@ -830,6 +846,22 @@
           "default": 8,
           "minimum": 0,
           "title": "Linger S",
+          "type": "integer"
+        },
+        "doorbell_s": {
+          "default": 60,
+          "description": "A live view opened BY a doorbell press (a display with device.live.auto_open_doorbell, or a browser with 'Open live view when the doorbell is pressed') closes by itself after this many seconds of picture, unless someone touches it; then it runs to cap_s like any other. The hub never starts a live view on a press itself.",
+          "maximum": 300,
+          "minimum": 15,
+          "title": "Doorbell S",
+          "type": "integer"
+        },
+        "talk_gain_db": {
+          "default": 12,
+          "description": "Talk loudness for every camera without its own (Settings, Cameras): dB the hub boosts the browser's microphone by before it goes to the camera's speaker, with a compressor and a limiter so it does not clip. 0 = as the browser sends it. Takes effect at the next unmute.",
+          "maximum": 24,
+          "minimum": 0,
+          "title": "Talk Gain Db",
           "type": "integer"
         }
       },
@@ -1151,7 +1183,9 @@
             "cap_s": 300,
             "rest_s": 60,
             "opens_per_hour": 40,
-            "linger_s": 8
+            "linger_s": 8,
+            "doorbell_s": 60,
+            "talk_gain_db": 12
           }
         },
         "detection": {
@@ -1423,9 +1457,11 @@
         },
         "live": {
           "cap_s": 300,
+          "doorbell_s": 60,
           "linger_s": 8,
           "opens_per_hour": 40,
-          "rest_s": 60
+          "rest_s": 60,
+          "talk_gain_db": 12
         },
         "detection": {
           "background": {

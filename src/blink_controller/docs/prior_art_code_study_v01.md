@@ -412,6 +412,12 @@ assumed from the downlink (16 kHz); **no one reports hearing audio at a camera.*
 capture the official app's traffic on a rooted Android phone (jakecrowley/blink-immis-proxy, not
 read, no licence) if the hub spike needs ground truth.
 
+**Update 2026-11-28:** that last sentence is out of date. Teethree89/ha-blink-live-view-proxy,
+BlinkBridge and zperkd/blink-plus have all been heard at Blink cameras (Mini, Wired Floodlight,
+`catalina`, `xt2`; no doorbell). The fix that mattered was FFmpeg's `-aac_pns 0`, and they restart the
+audio sequence at 0 for every press. PR #1303's framing was silent at our doorbell. See
+[talk_uplink_research_v01.md](talk_uplink_research_v01.md).
+
 ### 3.5 Push registration flow (madmachinations, [CODE])
 
 1. Create a Firebase installation with the Blink Android app's public project and app identifiers.

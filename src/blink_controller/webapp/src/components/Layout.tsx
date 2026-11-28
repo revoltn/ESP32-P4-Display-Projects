@@ -4,6 +4,7 @@ import { blinkStateText } from '../lib/format';
 import { useLiveStatus } from '../state/live';
 import { useAlerts } from '../state/alerts';
 import { useSession } from '../state/session';
+import { LiveHost } from './LiveHost';
 import { AlertMenu, SignedOutNotice, SoundGate, Toasts } from './Toasts';
 
 interface NavItem {
@@ -94,6 +95,7 @@ export function Layout() {
         <SignedOutNotice />
         <Outlet />
       </main>
+      <LiveHost />
       <Toasts />
       <footer className="footer muted">
         Times are {me.timezone} · hub {me.hub_version}

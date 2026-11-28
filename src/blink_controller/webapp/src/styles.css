@@ -698,6 +698,21 @@ section > .card {
   margin: 8px 0 0;
   font-size: 0.85rem;
 }
+/* opened by a doorbell press: the auto-close countdown, then "Staying open" once someone uses the view */
+.liveview-auto {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+.liveview-auto.is-staying {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-weight: 400;
+}
 .btn.btn-muted {
   background: var(--warn-bg);
   border-color: var(--warn);
@@ -730,6 +745,22 @@ section > .card {
 }
 .talk-note.is-error {
   color: var(--bad);
+}
+/* admins: the talk loudness to try at the next unmute, and save for the camera */
+.talk-gain {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.talk-gain input[type='range'] {
+  width: min(16rem, 100%);
+}
+.talk-gain-value {
+  min-width: 3.6rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 .tile-empty {
   position: absolute;
@@ -1547,6 +1578,11 @@ input[aria-invalid='true'] {
 .toast-detail {
   font-size: 0.85rem;
 }
+.toast-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 8px 8px;
+}
 .toast-close {
   position: absolute;
   top: 4px;
@@ -1671,6 +1707,13 @@ input[aria-invalid='true'] {
 }
 .cam-hl-s {
   width: 4.6rem;
+}
+.cam-talk-range {
+  width: min(12rem, 100%);
+}
+.cam-talk-value {
+  min-width: 3.6rem;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---- events: labels and unread ---------------------------------------------------------------------- */

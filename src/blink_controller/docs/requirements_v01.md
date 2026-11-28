@@ -244,7 +244,7 @@ W = Webapp, F = Firmware; "new" = added by research).
 | FR-WEB-04 | A dashboard shall show the camera grid with the same information as the display. | Must | M2 | W1.b |
 | FR-WEB-05 | An events page shall list clips by time with filters, play and download them, and let a user pin or mark them reviewed. | Must | M2 | W1 "access the stored files" |
 | FR-WEB-06 | Live view with sound shall work in the browser, including through Pangolin from outside the house. | Must | M3 | W1.b "view and listen" |
-| FR-WEB-07 | Talk from the browser (hold to talk). Depends on the same go/no-go test as FR-LIVE-11. *Status 2026-11-22: built as an experimental mute/unmute microphone in live view (hub `talk.py`, uplink per blinkpy PR #1303); whether the camera plays it waits for Kent's first try.* | Could | M5 | W1.b "talk" |
+| FR-WEB-07 | Talk from the browser (hold to talk). Depends on the same go/no-go test as FR-LIVE-11. *Status 2026-11-22: built as an experimental mute/unmute microphone in live view (hub `talk.py`, uplink per blinkpy PR #1303); whether the camera plays it waits for Kent's first try.* *Status 2026-11-28: heard at the doorbell with the uplink `pts90k`, now the default; loudness and start delay in 4.17.* | Could | M5 | W1.b "talk" |
 | FR-WEB-08 | Admins shall edit zones, alert rules and the shared configuration in the web app. | Must | M2-M4 | E2.c |
 | FR-WEB-09 | A system page shall show each display (online, drive state, versions), the Blink login state with the sign-in flow, share usage and logs. | Must | M2 | new |
 | FR-WEB-10 | The web app shall be usable on a phone. | Should | M2 | new |
@@ -339,6 +339,39 @@ and "an export feature to dump to a usb drive a selected date time and selected 
 | FR-WEB-25 | The hub shall answer `GET /timeline?from&to&camera&order&limit` with compact typed rows (id, camera, start, end, kind, source, labels with scores, analysis state, alert fired and title, thumbnail and clip available), counts per camera, at most 5,000 rows with a `truncated` flag (the page shades and names what was not loaded). Smooth with 2,000 events; works at 380 px wide without sideways scrolling; empty, loading and error states. | Must | N1 |
 | FR-WEB-26 | Export to a USB drive: an Export button on the Timeline (admin; one place in the hub, `export.EXPORT_ROLES`, to add the family role) opens a dialog with the Timeline's range and shown cameras, adjustable, an option for a still per clip, and the count and size before starting; a confirmation above 5 GB; refused above `system.export.max_gb` (default 50). | Should | N1 |
 | FR-WEB-27 | An export shall be written either straight into a folder the person picks (File System Access API, Chrome and Edge on a computer: progress, cancel, files already there with the same size skipped so a second run resumes) or as one ZIP the hub streams (stored, ZIP64, no temporary file, constant memory) for every other browser. Files: `<camera>/<YYYY-MM-DD>/<HH-MM-SS>_<what>.mp4` in the hub's zone with a thumbnail beside each, `export.csv` (camera, start, length, what was seen, alert, file, SHA-256) and a self-contained `index.html` that plays the clips from the drive without the hub. Each export is a system event (who, range, cameras, count, bytes). | Should | N1 |
+
+### 4.16 Doorbell press opens live view (added 2026-11-28)
+
+Kent's words: "doorbell press = live view - yes please. After an amount of time, this should go back to home page",
+and he asked whether the web app does it too. Built 2026-11-28 (not yet seen on the board or with a real press): hub
+`system.live.doorbell_s` (`config_models.LiveCfg`) and `GET /me` `live_doorbell_s`; web app `lib/doorbellLive.ts`,
+`components/LiveHost.tsx`, `LiveView.tsx` (`autoClose`), `Toasts.tsx` (Watch live, the switch), `state/alerts.tsx`;
+firmware 0.3.2-db-dev `bc_live_limit_t` (blink_core), `live_session.c`, `ui_live.c`.
+
+| ID | Requirement | Pri | Phase |
+|---|---|---|---|
+| FR-LIVE-13 | `system.live.doorbell_s` (default 60, 15 to 300) shall be how long a live view opened BY a doorbell press runs before it closes by itself, counted from its first picture (a refusal or an end shown without a picture counts from then in the web app). One value serves displays and web pages. The display reads it from `GET /device/config` (key under 24 characters); every web role reads it on `GET /me` as `live_doorbell_s`, since `GET /config` is admin-only. A missing value means 60 on both (old hub, new display or page; a new hub's extra key is ignored by old firmware). | Must | N1 |
+| FR-LIVE-14 | On the display, a session opened by a doorbell press (`device.live.auto_open_doorbell`, FR-EVT-05) shall end after `doorbell_s` seconds of picture and return to the summary screen as a normal end does (DELETE to the hub, a short message), the strip's countdown showing the sooner of that limit and the hub's cap. Any touch on the live screen other than Stop (the picture, the strip, volume or mute) shall make it an ordinary session that runs to the cap. Stop works as before; a session opened from a tile has no doorbell limit. | Must | N1 |
+| FR-LIVE-15 | The hub shall never start a Blink live session because of a press: sessions start only when a display or a browser asks (POST /live), with the usual per-hour open limit and rest time. A refused open shows the hub's reason where it was asked for. | Must | N1 |
+| FR-WEB-28 | A doorbell toast shall have a "Watch live" button that opens that camera's live view over the current page; the toast stays (if the hub refuses, the view shows the reason). The doorbell tile's bell takes no clicks, but a click on it reaches the picture under it, which opens the same live view. | Must | N1 |
+| FR-WEB-29 | A per-browser setting "Open live view when the doorbell is pressed" (localStorage, default off, in the bell menu with a line of help) shall open the doorbell camera's live view automatically when the page is visible and no live view is open, showing "Opened by the doorbell - closes in N s" counting down from the first picture, and after `live_doorbell_s` close it and return to the page the person was on (the address it had when the view opened). A click, tap or key inside the view shall cancel the auto-close ("Staying open"); Close/Stop work as before. Never for a press older than 30 s, a repeat within the 30 s dedupe window (including the alert for the same press), or in a hidden tab (toast and sound only). | Should | N1 |
+
+### 4.17 Talk loudness and a faster start (added 2026-11-28)
+
+The same evening talk from the browser was **heard at the Blink Video Doorbell** with the uplink variant
+`pts90k`, but "very quiet" (the microphone arrived at peak -5 dBFS, rms -29 dBFS), and the first audio
+left the hub about 4 s after the unmute. Kent: "can that be a setting in the webapp?". Built 2026-11-28
+(tested against the fakes only; not yet heard at the door): hub `talk.py` (`resolve_gain`, warm encoder),
+`config_models.py` (`LiveCfg.talk_gain_db`, `CameraCfg.talk_gain_db`); web app `TalkControl.tsx`,
+`api/talk.ts` (`saveCameraTalkGain`), `pages/settings/Cameras.tsx` (`TalkLoudness`). Research and the
+result: `talk_uplink_research_v01.md`.
+
+| ID | Requirement | Pri | Phase |
+|---|---|---|---|
+| FR-LIVE-16 | Talk loudness shall be configuration, effective at the next unmute without a restart: `system.live.talk_gain_db` (whole dB, 0 to 24, default 12) for every camera, and an optional `talk_gain_db` per camera (empty = the system value). The hub resolves it at each unmute, first match wins: an admin's `gain` on that unmute (clamped to 0-24; a viewer's is ignored and logged) > the camera's value > `BLINK_HUB_TALK_GAIN_DB` in the hub's environment, only if set (it replaces the system value, never a camera's or an unmute's) > the system value. The boost is a rumble cut, a 4:1 compressor above -28 dBFS with makeup gain, and a limiter at 0.9 of full scale with its auto level off; 0 dB means no filter. Every unmute logs the gain and where it came from, and the mute line logs it beside the microphone's peak and rms. | Must | N1 |
+| FR-LIVE-17 | The talk encoder shall be started when the talk socket opens (fed 0.2 s of silence, its output dropped) so that audio flows within a few hundred ms of an unmute. Nothing shall go to Blink before the unmute (no start-audio, no audio), and the microphone starts muted. Every unmute shall get a clean encoder: the one that carried sound is stopped at the mute and a fresh one is warmed, so no sound from before a mute follows the next unmute; a change of encoder settings (bitrate, PNS or loudness) restarts it at the unmute. The hub logs "first audio frame N ms after unmute". | Must | N1 |
+| FR-LIVE-18 | The default uplink shall be `pts90k` (heard at the doorbell, 2026-11-28); `pr1303` and the other variants stay selectable per unmute by an admin, and `BLINK_HUB_TALK_VARIANT` still overrides the default. | Must | N1 |
+| FR-WEB-30 | Admins only (the same gating as the variant picker: the hub offers it to admins only): the talk control shall have a Loudness slider (0 to 24 dB) that starts at the camera's default and is sent as `gain` with the next unmute only when it differs from it, nothing saved; the text says the default and where it came from, the value in use while live, and that a change takes effect at the next unmute. "Save for this camera" shall store it as the camera's `talk_gain_db` through the configuration save (If-Match; on a 412 read again and change only that field, once; errors shown). Settings > Cameras shall offer each camera's talk loudness beside its highlights: "As all cameras (+N dB)" or its own value on a slider. A viewer sees and sends no loudness. | Should | N1 |
 
 ## 5. Non-functional requirements
 

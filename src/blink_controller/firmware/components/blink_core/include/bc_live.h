@@ -15,6 +15,8 @@
  *     above 200 ms, silence on underrun (then wait for 60 ms again).
  *   - The picture ladder: steps quality and rate down when the link cannot keep up (the hub had
  *     to replace frames, or the socket spends most of the time receiving), back up when it can.
+ *   - The doorbell limit: a session opened by a doorbell press ends by itself after
+ *     system.live.doorbell_s seconds of picture unless the screen is touched.
  *
  * The messages (POST /live, the "live" text, ack and set) are in bc_hubmsg.h.
  */
@@ -116,6 +118,40 @@ void bc_rate_at(const bc_rate_t *r, unsigned step, unsigned *q, unsigned *fps);
 bool bc_rate_window(bc_rate_t *r, uint32_t received, uint32_t replaced, uint32_t busy_permille);
 /* The current step asks for less than the configuration. */
 bool bc_rate_reduced(const bc_rate_t *r);
+
+/* ---- doorbell limit ---------------------------------------------------------------------------
+ * A session opened by a doorbell press (device.live.auto_open_doorbell) ends by itself
+ * system.live.doorbell_s seconds after its first frame: a press shows who is at the door and then
+ * the summary comes back. A touch on the live screen other than Stop ("someone is watching") makes
+ * it an ordinary session, which runs to the hub's cap like one opened from a tile. A session opened
+ * from a tile never has the limit. The countdown on the strip shows whichever end comes first. */
+
+#define BC_DOORBELL_S_DEFAULT 60u        /* an older hub does not send doorbell_s */
+#define BC_DOORBELL_S_MIN     15u
+#define BC_DOORBELL_S_MAX     300u
+
+typedef struct {
+    bool     doorbell;          /* opened by a press and not touched since */
+    bool     picture;           /* the first frame was shown */
+    uint16_t limit_s;           /* 15..300 */
+    bc_ms_t  picture_at;        /* when the first frame was shown */
+    uint32_t touches;           /* touches that converted it (0 or 1 per session) */
+} bc_live_limit_t;
+
+/* A new session; doorbell_s is clamped to 15..300 (0 = the default, 60). */
+void bc_live_limit_open(bc_live_limit_t *l, bool by_doorbell, unsigned doorbell_s);
+/* The first frame is shown (later calls change nothing). */
+void bc_live_limit_picture(bc_live_limit_t *l, bc_ms_t now);
+/* A touch on the live screen (not Stop). True when it made a doorbell session an ordinary one. */
+bool bc_live_limit_touch(bc_live_limit_t *l);
+/* Seconds until the doorbell limit ends the session (rounded up, never below 0); -1 when there is
+ * no limit (an ordinary or touched session) or no picture yet. */
+int32_t bc_live_limit_left_s(const bc_live_limit_t *l, bc_ms_t now);
+/* The doorbell limit is reached: end the session now. */
+bool bc_live_limit_due(const bc_live_limit_t *l, bc_ms_t now);
+/* What the countdown shows: the sooner of the hub's remaining seconds and the doorbell limit's,
+ * either of which may be -1 (unknown / none). -1 when both are. */
+int32_t bc_live_countdown_s(int32_t hub_remaining_s, int32_t doorbell_left_s);
 
 #ifdef __cplusplus
 }

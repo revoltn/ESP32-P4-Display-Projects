@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, describeError, type SnapshotOutcome } from '../api/endpoints';
-import type { PlayerFactory } from '../api/liveView';
 import type { BlinkState, Camera } from '../api/types';
 import { BellIcon } from '../components/BellIcon';
-import { LiveView } from '../components/LiveView';
 import { Badge, ErrorNotice, Loading, Notice } from '../components/ui';
 import { pillText, shortAge, type Highlight } from '../lib/alerts';
 import { ago, formatTs } from '../lib/time';
@@ -88,12 +86,14 @@ export function TileHighlight({ highlight, nowMs, cameraName }: { highlight: Hig
   );
 }
 
-function CameraTile({ cam, timeZone, playerFactory }: { cam: Camera; timeZone: string; playerFactory?: PlayerFactory }) {
+function CameraTile({ cam, timeZone }: { cam: Camera; timeZone: string }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ tone: string; text: string } | null>(null);
-  const [watching, setWatching] = useState(false);
   const { highlight, nowMs } = useHighlight(cam.id);
-  const { clearHighlight } = useAlerts();
+  const { clearHighlight, live } = useAlerts();
+  // Live view opens over the page (components/LiveHost.tsx), one at a time, so a doorbell press can tell one is open.
+  const watching = live.request?.camera === cam.id;
+  const watch = () => live.open(cam.id);
 
   const refresh = async () => {
     setBusy(true);
@@ -118,7 +118,7 @@ function CameraTile({ cam, timeZone, playerFactory }: { cam: Camera; timeZone: s
       onClick={highlight && !watching ? () => clearHighlight(cam.id) : undefined}
     >
       <div className="tile-still">
-        <button type="button" className="tile-still-button" onClick={() => setWatching(true)} aria-label={`Watch ${cam.name} live`}>
+        <button type="button" className="tile-still-button" onClick={watch} aria-label={`Watch ${cam.name} live`}>
           {cam.still ? (
             <img
               src={tileSrc(cam.id, fallback, etag)}
@@ -144,17 +144,6 @@ function CameraTile({ cam, timeZone, playerFactory }: { cam: Camera; timeZone: s
           </Link>
         )}
       </div>
-      {watching && (
-        <LiveView
-          cameraId={cam.id}
-          cameraName={cam.name}
-          poster={cam.still ? tileSrc(cam.id, 1280, etag) : undefined}
-          onClose={() => setWatching(false)}
-          highlighted={!!highlight}
-          highlightKind={highlight?.kind}
-          playerFactory={playerFactory}
-        />
-      )}
       <div className="tile-body">
         <div className="tile-head">
           <h2>{cam.name}</h2>
@@ -182,7 +171,7 @@ function CameraTile({ cam, timeZone, playerFactory }: { cam: Camera; timeZone: s
           )}
         </p>
         <div className="tile-actions">
-          <button type="button" className="btn btn-small" onClick={() => setWatching(true)}>
+          <button type="button" className="btn btn-small" onClick={watch}>
             Live
           </button>
           <button type="button" className="btn btn-small" onClick={refresh} disabled={busy}>
@@ -202,7 +191,7 @@ function CameraTile({ cam, timeZone, playerFactory }: { cam: Camera; timeZone: s
   );
 }
 
-export function Dashboard({ playerFactory }: { playerFactory?: PlayerFactory } = {}) {
+export function Dashboard() {
   const { timeZone, isAdmin } = useSession();
   const cams = useResource(() => api.cameras(), []);
   const [showHidden, setShowHidden] = useState(false);
@@ -255,7 +244,7 @@ export function Dashboard({ playerFactory }: { playerFactory?: PlayerFactory } =
       ) : (
         <div className="grid">
           {shown.map((cam) => (
-            <CameraTile key={cam.id} cam={cam} timeZone={timeZone} playerFactory={playerFactory} />
+            <CameraTile key={cam.id} cam={cam} timeZone={timeZone} />
           ))}
         </div>
       )}

@@ -919,6 +919,12 @@ export interface components {
             caps: {
                 [key: string]: boolean;
             };
+            /**
+             * Live Doorbell S
+             * @description system.live.doorbell_s, for every role: seconds a live view opened by a doorbell press runs before it closes by itself (GET /config is admin-only).
+             * @default 60
+             */
+            live_doorbell_s: number;
         };
         /** NewDevice */
         NewDevice: {

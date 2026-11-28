@@ -333,3 +333,62 @@ bool bc_rate_reduced(const bc_rate_t *r)
 {
     return !same_step(r, r->step, 0);
 }
+
+/* ---- doorbell limit ---------------------------------------------------------------------------- */
+
+void bc_live_limit_open(bc_live_limit_t *l, bool by_doorbell, unsigned doorbell_s)
+{
+    memset(l, 0, sizeof(*l));
+    l->doorbell = by_doorbell;
+    if (doorbell_s == 0) {
+        doorbell_s = BC_DOORBELL_S_DEFAULT;
+    }
+    l->limit_s = (uint16_t)(doorbell_s < BC_DOORBELL_S_MIN ? BC_DOORBELL_S_MIN :
+                            doorbell_s > BC_DOORBELL_S_MAX ? BC_DOORBELL_S_MAX : doorbell_s);
+}
+
+void bc_live_limit_picture(bc_live_limit_t *l, bc_ms_t now)
+{
+    if (!l->picture) {
+        l->picture = true;
+        l->picture_at = now;
+    }
+}
+
+bool bc_live_limit_touch(bc_live_limit_t *l)
+{
+    if (!l->doorbell) {
+        return false;
+    }
+    l->doorbell = false;
+    l->touches++;
+    return true;
+}
+
+int32_t bc_live_limit_left_s(const bc_live_limit_t *l, bc_ms_t now)
+{
+    if (!l->doorbell || !l->picture) {
+        return -1;
+    }
+    bc_ms_t end = l->picture_at + (bc_ms_t)l->limit_s * 1000u;
+    if (now >= end) {
+        return 0;
+    }
+    return (int32_t)((end - now + 999u) / 1000u);
+}
+
+bool bc_live_limit_due(const bc_live_limit_t *l, bc_ms_t now)
+{
+    return bc_live_limit_left_s(l, now) == 0;
+}
+
+int32_t bc_live_countdown_s(int32_t hub_remaining_s, int32_t doorbell_left_s)
+{
+    if (hub_remaining_s < 0) {
+        return doorbell_left_s < 0 ? -1 : doorbell_left_s;
+    }
+    if (doorbell_left_s < 0) {
+        return hub_remaining_s;
+    }
+    return doorbell_left_s < hub_remaining_s ? doorbell_left_s : hub_remaining_s;
+}

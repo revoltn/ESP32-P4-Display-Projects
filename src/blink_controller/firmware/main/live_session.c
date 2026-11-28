@@ -49,7 +49,7 @@ static const char *TAG = "live";
 #define AUDIO_RATE        16000
 #define URI_CAP           192
 
-enum { M_OPEN = 100, M_STOP };            /* besides live_ev_t */
+enum { M_OPEN = 100, M_STOP, M_TOUCH };   /* besides live_ev_t */
 
 typedef struct {
     int      kind;
@@ -67,6 +67,7 @@ static bool s_ready;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static EXT_RAM_BSS_ATTR live_status_t s_pub;   /* zero = idle; remaining_s is only read while a session runs */
 static int64_t s_remaining_at_ms;
+static bc_live_limit_t s_limit;                /* the doorbell limit; written by the session task */
 static bc_livecfg_t s_cfg;
 static bool s_cfg_set;
 
@@ -138,7 +139,7 @@ void live_session_post(live_ev_t ev, uint32_t gen, int a, int b, char *text)
     }
 }
 
-bool live_open(const char *camera_id, const char *name, const char **why)
+static bool open_session(const char *camera_id, const char *name, bool by_doorbell, const char **why)
 {
     const char *no = NULL;
     if (!s_ready) {
@@ -154,7 +155,7 @@ bool live_open(const char *camera_id, const char *name, const char **why)
         }
         return false;
     }
-    ls_msg_t m = { .kind = M_OPEN };
+    ls_msg_t m = { .kind = M_OPEN, .a = by_doorbell ? 1 : 0 };
     strlcpy(m.camera, camera_id, sizeof(m.camera));
     strlcpy(m.name, name != NULL && name[0] != '\0' ? name : camera_id, sizeof(m.name));
     bool ok = false;
@@ -181,6 +182,23 @@ bool live_open(const char *camera_id, const char *name, const char **why)
         return false;
     }
     return true;
+}
+
+bool live_open(const char *camera_id, const char *name, const char **why)
+{
+    return open_session(camera_id, name, false, why);
+}
+
+void live_touch(void)
+{
+    ls_msg_t m = { .kind = M_TOUCH };
+    bool doorbell;
+    taskENTER_CRITICAL(&s_mux);
+    doorbell = s_limit.doorbell;
+    taskEXIT_CRITICAL(&s_mux);
+    if (doorbell && s_q != NULL) {
+        xQueueSend(s_q, &m, 0);            /* only a doorbell session cares: no queue traffic per tap otherwise */
+    }
 }
 
 void live_stop(void)
@@ -212,7 +230,7 @@ void live_on_doorbell(const char *camera_id, const char *name)
         return;
     }
     const char *why = NULL;
-    if (live_open(camera_id, name, &why)) {
+    if (open_session(camera_id, name, true, &why)) {
         evlog(EV_HUB, "live: doorbell %.24s opens live view", camera_id);
     } else if (why != NULL) {
         ESP_LOGI(TAG, "doorbell: no live view (%s)", why);
@@ -222,13 +240,21 @@ void live_on_doorbell(const char *camera_id, const char *name)
 void live_get_status(live_status_t *out)
 {
     int64_t at;
+    bc_live_limit_t lim;
     taskENTER_CRITICAL(&s_mux);
     *out = s_pub;
     at = s_remaining_at_ms;
+    lim = s_limit;
     taskEXIT_CRITICAL(&s_mux);
     if (out->remaining_s >= 0 && at > 0) {
         int64_t left = (int64_t)out->remaining_s - (now_ms() - at) / 1000;
         out->remaining_s = left > 0 ? (int32_t)left : 0;
+    }
+    out->doorbell = out->state != LIVE_IDLE && lim.doorbell;
+    out->doorbell_s = lim.limit_s;
+    if (out->state != LIVE_IDLE) {
+        /* the strip counts down to whichever end comes first */
+        out->remaining_s = bc_live_countdown_s(out->remaining_s, bc_live_limit_left_s(&lim, (bc_ms_t)now_ms()));
     }
 }
 
@@ -250,6 +276,7 @@ static void finish(const char *msg, bool failed)
     s_pub.shown_fps10 = 0;
     s_pub.kbit_s = 0;
     s_remaining_at_ms = 0;
+    bc_live_limit_open(&s_limit, false, 0);
     taskEXIT_CRITICAL(&s_mux);
 }
 
@@ -328,6 +355,9 @@ static void do_open(const ls_msg_t *m)
     taskEXIT_CRITICAL(&s_mux);
     s_gen++;
     const uint32_t gen = s_gen;
+    taskENTER_CRITICAL(&s_mux);
+    bc_live_limit_open(&s_limit, m->a != 0, cfg.doorbell_s);
+    taskEXIT_CRITICAL(&s_mux);
     bc_rate_init(&s_rate, cfg.quality, cfg.fps_max);
     unsigned q = 0, fps = 0;
     bc_rate_at(&s_rate, 0, &q, &fps);
@@ -362,7 +392,8 @@ static void do_open(const ls_msg_t *m)
         open_failed(&resp);
         return;
     }
-    evlog(EV_HUB, "live: %.24s %.20s (q %u, %u fps)", m->camera, s_start.sid, q, fps);
+    evlog(EV_HUB, "live: %.24s %.20s (q %u, %u fps%s)", m->camera, s_start.sid, q, fps,
+          m->a != 0 ? ", doorbell" : "");
 
     /* the live screen, then both sockets at once */
     ui_toast("", 0);
@@ -466,6 +497,18 @@ static void handle(const ls_msg_t *m)
         }
         return;
     }
+    if (m->kind == M_TOUCH) {
+        bool converted = false;
+        if (running(st)) {
+            taskENTER_CRITICAL(&s_mux);
+            converted = bc_live_limit_touch(&s_limit);
+            taskEXIT_CRITICAL(&s_mux);
+        }
+        if (converted) {
+            evlog(EV_HUB, "live: touched, the doorbell session runs to the cap");
+        }
+        return;
+    }
     if (m->gen != s_gen || !running(st)) {
         return;                            /* left over from a session that is over */
     }
@@ -484,6 +527,9 @@ static void handle(const ls_msg_t *m)
     case LIVE_EV_FIRST_FRAME:
         if (st != LIVE_STREAMING) {
             set_state(LIVE_STREAMING);
+            taskENTER_CRITICAL(&s_mux);
+            bc_live_limit_picture(&s_limit, (bc_ms_t)now_ms());   /* a doorbell session's clock starts here */
+            taskEXIT_CRITICAL(&s_mux);
             live_video_window_t w;
             live_video_take_window(&w);    /* the ladder's windows start with the picture */
             s_next_window_ms = now_ms() + WINDOW_MS;
@@ -545,10 +591,18 @@ static void periodic(void)
         return;
     }
     int64_t now = now_ms();
+    bool doorbell_due;
+    uint16_t doorbell_s;
     taskENTER_CRITICAL(&s_mux);
     s_pub.audio_heard = live_audio_heard();
+    doorbell_due = bc_live_limit_due(&s_limit, (bc_ms_t)now);
+    doorbell_s = s_limit.limit_s;
     taskEXIT_CRITICAL(&s_mux);
-    if (st == LIVE_CONNECTING && now > s_deadline_ms) {
+    if (doorbell_due) {
+        char msg[64];
+        snprintf(msg, sizeof(msg), "Doorbell live view closed after %u s", (unsigned)doorbell_s);
+        end_session(msg, true, false);     /* like Stop: DELETE, back to the summary */
+    } else if (st == LIVE_CONNECTING && now > s_deadline_ms) {
         end_session("Live view: could not connect to the stream", true, true);
     } else if (st == LIVE_STARTING && now > s_deadline_ms) {
         end_session("No picture from the camera", true, true);
@@ -621,9 +675,15 @@ void live_print_status(void)
     board_display_get_stats(&ds);
     media_jpeg_stats_t js;
     media_jpeg_get_stats(&js);
-    printf("live: %s%s, %s \"%s\"; sessions %lu (%lu failed); last end: %s\n", s_ready ? "" : "UNAVAILABLE, ",
-           live_state_str(st.state), st.camera[0] ? st.camera : "-", st.name, (unsigned long)st.sessions,
+    printf("live: %s%s, %s \"%s\"%s; sessions %lu (%lu failed); last end: %s\n", s_ready ? "" : "UNAVAILABLE, ",
+           live_state_str(st.state), st.camera[0] ? st.camera : "-", st.name,
+           st.doorbell ? " (opened by the doorbell: ends at its limit unless touched)" : "", (unsigned long)st.sessions,
            (unsigned long)st.failed, st.last_end[0] ? st.last_end : "-");
+    bc_livecfg_t cfg;
+    taskENTER_CRITICAL(&s_mux);
+    cfg = s_cfg;
+    taskEXIT_CRITICAL(&s_mux);
+    printf("  doorbell: auto-open %s, limit %u s\n", cfg.auto_open_doorbell ? "on" : "off", (unsigned)cfg.doorbell_s);
     printf("  asked q %u, %u fps%s; shown %u.%u fps, %lu kbit/s; remaining %ld s\n", st.q, st.fps,
            st.reduced ? " (reduced)" : "", (unsigned)(st.shown_fps10 / 10), (unsigned)(st.shown_fps10 % 10),
            (unsigned long)st.kbit_s, (long)st.remaining_s);

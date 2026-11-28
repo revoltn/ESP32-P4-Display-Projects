@@ -21,6 +21,10 @@ board. See "Alerts (N1b)" below. OTA download (the other half of N1b) is not wri
 green for 30 s, a fresh clip from the queue light yellow for 30 s, per camera on/off and seconds, priority
 doorbell > movement > clip. Built; PC tests pass. NOT flashed. See "Tile highlights" under "Alerts (N1b)".**
 
+**Status (2026-11-28, later still): doorbell live view limit (0.3.2-db-dev): a live view opened by a doorbell press
+ends after `system.live.doorbell_s` (60 s) of picture and returns to the summary unless the screen is touched. Built;
+PC tests pass. NOT flashed. See "Doorbell press opens live view" under "Live view".**
+
 Two parts:
 
 - `components/blink_core/`: the hardware-independent core (card reading, readiness rule, drive
@@ -240,6 +244,20 @@ message. Nothing is retried (B33: only the user starts another session). With th
   writes silence and resets at each session. No audio socket or no frames: the video runs anyway.
 - **Hub link.** Register reports `capabilities.live: true` (when the display has a frame buffer);
   the status heartbeat carries `"live":{"active":...}`.
+- **Doorbell press opens live view** (FR-LIVE-13, FR-LIVE-14; 0.3.2-db-dev). With
+  `device.live.auto_open_doorbell` on, a `doorbell` message opens that camera's session when nothing runs
+  (`live_on_doorbell`). Such a session ends by itself `system.live.doorbell_s` seconds (default 60, 15..300,
+  parsed from `GET /device/config`; an older hub that does not send it means 60) after its **first frame**,
+  exactly like Stop (DELETE, back to the summary, the message "Doorbell live view closed after 60 s"). The
+  strip's countdown shows the sooner of that and the hub's `remaining_s`, with "Doorbell: 60 s / Touch to keep
+  it" above the notes. Any touch on the live screen other than Stop (the picture, the strip, volume, mute)
+  makes it an ordinary session that runs to the hub's cap: a style-less, transparent full-screen object under
+  the strip's buttons takes the press (LVGL does not invalidate a state change without a style difference, so
+  the video band is never redrawn) and `live_touch()` posts to the session task, only while a doorbell
+  session exists. A session opened from a tile never has the limit. Rule: `bc_live_limit_t` in blink_core
+  (`bc_live_limit_open/picture/touch/left_s/due`, `bc_live_countdown_s`; suite `live`, test
+  `live_doorbell_limit`). `live status` prints the switch and the limit. The hub never starts a session
+  on a press. Old firmware with a new hub ignores the new key; this firmware with an old hub uses 60.
 
 Build on 2026-11-22: `blink_controller.bin` 2,192,736 bytes (0x217560; +97,760 over M1) in the
 6 MB slot (65 % free). Static internal RAM (`idf.py size`, DIRAM) 164,226 bytes used, 281,166
@@ -261,6 +279,7 @@ logs what it took and the first frame of every session logs internal free / mini
 | Weak Wi-Fi (about -91 dBm here) | The ladder steps down within ~10 s ("Picture reduced"), acks keep flowing (hub never drops the viewer for 10 s without one) |
 | USB and uploads during live view | The Sync Module stays attached, uploads continue (`status` before and after), write gate still 0 refused |
 | Internal RAM | `live status` / the first-frame log line: minimum internal free stays well above 60 KB with a session, an upload and the Sync Module writing |
+| Doorbell session | `device.live.auto_open_doorbell` on: a real press (or the hub's `doorbell` message) opens live view; the countdown starts with the picture at 1:00 (or the hub's figure if sooner) and the summary returns after 60 s with "Doorbell live view closed after 60 s" and a DELETE in the hub log; a tap on the picture during it clears "Touch to keep it" and the session runs to the 5-minute cap; the tap causes no flash or tearing in the band |
 | End paths | Stop; the 5-minute cap; another camera on the same Sync Module (preempted); Wi-Fi pulled (15 s silence): each returns to the summary with a message, DELETE in the hub log when the display ended it |
 
 ## Alerts (N1b)
@@ -331,6 +350,10 @@ Memory (build of 2026-11-28, 0.3.0-n1b-dev, against 0.2.2-m3): `blink_controller
 (0x229690; +13,776) in the 6 MB slot (64 % free); static internal RAM (DIRAM) 171,574 bytes used,
 273,818 left (0.2.2-m3: 170,446 / 274,946; +1,128: data +64, bss +1,064, IRAM code +0). PSRAM:
 +245,760 bytes of picture buffers plus the alert tables (about 2 KB). About 35 LVGL objects.
+
+Memory of the doorbell limit (0.3.2-db-dev): `blink_controller.bin` 2,270,416 bytes (0x22A4D0; +1,520 over
+0.3.1-hl-dev) in the 6 MB slot (64 % free); no new task or buffer: one 24-byte `bc_live_limit_t`, one LVGL object.
+PC tests: `bc_tests` 22 suites, 142 tests, 0 failed; `bc_tests_cw` 19 suites, 102 tests, 0 failed.
 
 Memory of the highlight rework (0.3.1-hl-dev): `blink_controller.bin` 2,268,896 bytes (+2,128 over the
 0.3.0-n1b-dev build of 2,266,768), no new internal RAM (no new task or buffer); `bc_camera_t` grows 8 bytes

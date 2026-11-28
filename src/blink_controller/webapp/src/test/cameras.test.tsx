@@ -6,8 +6,8 @@ import { camera, configBody, me } from './fixtures';
 import { FakeHub, renderApp } from './harness';
 
 const TWO: CameraCfg[] = [
-  { id: 'front', name: 'front', blink_name: 'front', type: 'camera', order: 1, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS },
-  { id: 'frontdoor', name: 'FrontDoor', blink_name: 'FrontDoor', type: 'camera', order: 2, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS },
+  { id: 'front', name: 'front', blink_name: 'front', type: 'camera', order: 1, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS, talk_gain_db: null },
+  { id: 'frontdoor', name: 'FrontDoor', blink_name: 'FrontDoor', type: 'camera', order: 2, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS, talk_gain_db: null },
 ];
 
 function setup(cams: CameraCfg[] = TWO) {
@@ -47,8 +47,8 @@ describe('Settings > Cameras', () => {
     expect(patch!.body).toEqual({
       system: {
         cameras: [
-          { id: 'frontdoor', name: 'Front door', blink_name: 'FrontDoor', type: 'doorbell', order: 1, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS },
-          { id: 'front', name: 'front', blink_name: 'front', type: 'camera', order: 2, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS },
+          { id: 'frontdoor', name: 'Front door', blink_name: 'FrontDoor', type: 'doorbell', order: 1, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS, talk_gain_db: null },
+          { id: 'front', name: 'front', blink_name: 'front', type: 'camera', order: 2, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS, talk_gain_db: null },
         ],
       },
     });
@@ -67,7 +67,7 @@ describe('Settings > Cameras', () => {
     fireEvent.click(screen.getByTestId('save-cameras'));
     await waitFor(() => expect(hub.callsTo('PATCH', '/api/v1/config')).toHaveLength(1));
     const body = hub.callsTo('PATCH', '/api/v1/config')[0]!.body as { system: { cameras: CameraCfg[] } };
-    expect(body.system.cameras.at(-1)).toEqual({ id: 'back_yard', name: 'Back yard', blink_name: 'Back Yard', type: 'camera', order: 3, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS });
+    expect(body.system.cameras.at(-1)).toEqual({ id: 'back_yard', name: 'Back yard', blink_name: 'Back Yard', type: 'camera', order: 3, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS, talk_gain_db: null });
   });
 
   it('has a Highlights row per camera: on or off and seconds for each kind, the doorbell press only on a doorbell', async () => {
@@ -174,7 +174,7 @@ describe('Settings > Cameras', () => {
     fireEvent.change(name, { target: { value: 'Driveway' } });
     setCurrent(
       configBody('B', 8, (d) => {
-        d.system.cameras = [...structuredClone(TWO), { id: 'garage', name: 'garage', blink_name: 'garage', type: 'camera', order: 3, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS }];
+        d.system.cameras = [...structuredClone(TWO), { id: 'garage', name: 'garage', blink_name: 'garage', type: 'camera', order: 3, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS, talk_gain_db: null }];
       }),
     );
     live.send({ t: 'config_changed', etag: 'B' });
@@ -228,6 +228,48 @@ describe('Settings > Cameras', () => {
     fireEvent.click(screen.getByTestId('save-cameras'));
     expect(await screen.findByText('Saved. The display shows the change within a few seconds.')).toBeInTheDocument();
     expect(hub.callsTo('PATCH', '/api/v1/config')[1]!.headers['If-Match']).toBe('"B"');
+  });
+
+  it('sets a camera’s own talk loudness beside its highlights, or puts it back to the value for all cameras', async () => {
+    const { hub } = setup([{ ...TWO[0]!, talk_gain_db: null }, { ...TWO[1]!, talk_gain_db: 6 }]);
+    hub.on('PATCH /api/v1/config', (call) => configBody('B', 8, (d) => Object.assign(d.system, (call.body as { system: object }).system)));
+    renderApp('/settings', hub, me('admin'));
+    const front = await screen.findByTestId('talk-gain-front');
+    expect(within(front).getByText('Talk loudness')).toBeInTheDocument();
+    const same = within(front).getByRole('checkbox', { name: 'front: talk loudness as all cameras' });
+    const slider = within(front).getByRole('slider', { name: 'front: talk loudness in dB' });
+    expect(same).toBeChecked();
+    expect(within(front).getByText('As all cameras (+12 dB)')).toBeInTheDocument(); // system.live.talk_gain_db, 12 by default
+    expect(slider).toBeDisabled();
+    expect(slider).toHaveValue('12');
+    // The second camera has its own value already.
+    const door = screen.getByTestId('talk-gain-frontdoor');
+    expect(within(door).getByRole('checkbox')).not.toBeChecked();
+    expect(within(door).getByRole('slider')).toHaveValue('6');
+    expect(within(door).getByText('+6 dB')).toBeInTheDocument();
+
+    fireEvent.click(same);
+    expect(slider).toBeEnabled();
+    fireEvent.change(slider, { target: { value: '18' } });
+    expect(within(front).getByText('+18 dB')).toBeInTheDocument();
+    fireEvent.click(within(door).getByRole('checkbox'));
+    expect(within(door).getByRole('slider')).toBeDisabled();
+    expect(screen.getByText('front: talk loudness +18 dB')).toBeInTheDocument();
+    expect(screen.getByText('FrontDoor: talk loudness as all cameras')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('save-cameras'));
+    await waitFor(() => expect(hub.callsTo('PATCH', '/api/v1/config')).toHaveLength(1));
+    const body = hub.callsTo('PATCH', '/api/v1/config')[0]!.body as { system: { cameras: CameraCfg[] } };
+    expect(body.system.cameras.map((c) => [c.id, c.talk_gain_db])).toEqual([
+      ['front', 18],
+      ['frontdoor', null],
+    ]);
+  });
+
+  it('refuses a talk loudness the hub would refuse', async () => {
+    const { hub } = setup([{ ...TWO[0]!, talk_gain_db: 30 }, TWO[1]!]);
+    renderApp('/settings', hub, me('admin'));
+    expect(await within(await screen.findByTestId('camrow-front')).findByText('Talk loudness: whole dB from 0 to 24.')).toBeInTheDocument();
   });
 
   it('is for admins only; the dashboard links to it for admins', async () => {

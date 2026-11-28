@@ -17,6 +17,10 @@
  *   5. Stop, the hub's "ended"/"error", a dead socket or 15 s of silence: no more decodes, the
  *      summary is back (with a short message), DELETE /live/<sid> when the display ended it,
  *      both sockets closed. No reconnect.
+ *   6. A session opened by a doorbell press also ends system.live.doorbell_s (60) seconds after
+ *      its first frame, the same way as step 5 with DELETE; the strip's countdown shows that limit.
+ *      Any touch on the live screen other than Stop makes it an ordinary session (to the hub's
+ *      cap). blink_core's bc_live_limit_t holds the rule (PC-tested).
  *
  * While a session exists the stills are not fetched and nothing LVGL owns inside the video band
  * is invalidated (only the strip changes). The USB drive and the clip upload are not touched. */
@@ -70,8 +74,12 @@ bool live_active(void);
 
 /* Hub task: device.live of each configuration applied. */
 void live_set_config(const bc_livecfg_t *cfg);
-/* Hub task: a doorbell event; opens live view when auto_open_doorbell is on and nothing runs. */
+/* Hub task: a doorbell event; opens live view when auto_open_doorbell is on and nothing runs. That
+ * session ends by itself after system.live.doorbell_s seconds of picture unless the screen is touched. */
 void live_on_doorbell(const char *camera_id, const char *name);
+/* LVGL task: the live screen was touched (anything but Stop): a doorbell session becomes ordinary.
+ * Non-blocking. */
+void live_touch(void);
 
 /* The sockets and the video task report here. text: heap memory, owned by the session after
  * the call (also when it is dropped). */
@@ -81,7 +89,10 @@ typedef struct {
     live_state_t state;
     char         camera[BC_ID_MAX];
     char         name[BC_LABEL_MAX];
-    int32_t      remaining_s;      /* counted down locally from the hub's figure; -1 unknown */
+    int32_t      remaining_s;      /* the sooner of the hub's figure (counted down locally) and the
+                                      doorbell limit; -1 unknown */
+    bool         doorbell;         /* opened by a doorbell press and not touched: ends at the limit */
+    uint16_t     doorbell_s;       /* that limit, seconds */
     bool         audio_up;         /* the audio socket is connected */
     bool         audio_heard;      /* at least one audio frame arrived */
     bool         reduced;          /* the ladder asks for less than the configuration */

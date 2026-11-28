@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { describeError } from '../api/endpoints';
 import { liveSocketUrl } from '../api/liveView';
 import {
   browserMic,
   browserTalkSocket,
+  GAIN_FROM_TEXT,
+  GAIN_MAX_DB,
+  micMessage,
   MicError,
   parseTalk,
+  saveCameraTalkGain,
   talkErrorText,
+  type GainSource,
   type MicCapture,
   type MicFactory,
   type TalkSocketFactory,
   type TalkSocketLike,
+  type TalkVariant,
 } from '../api/talk';
 
 type MicPhase =
@@ -25,19 +32,50 @@ export interface TalkControlProps {
   talkWs: string;
   /** The picture is streaming: only then may the microphone go live. */
   ready: boolean;
+  /** The camera's id in the configuration, for "Save for this camera" (admins). */
+  cameraId?: string;
   micFactory?: MicFactory;
   socketFactory?: TalkSocketFactory;
+  /** Stores the camera's talk_gain_db; tests pass their own. */
+  saveGain?: (cameraId: string, gainDb: number) => Promise<void>;
 }
 
 const FINAL_REASONS = new Set(['talk_busy', 'talk_unavailable', 'live_over']);
 
+/** The hub's loudness offer (admins only). */
+interface GainOffer {
+  db: number;
+  from: GainSource;
+  max: number;
+}
+
+const signedDb = (db: number) => `+${db} dB`;
+
 /**
  * Microphone to the camera (experimental). The first press asks the browser for the microphone and
  * connects, muted; "Unmute mic" sends sound, "Mute mic" stops it. Closing the live view releases
- * the microphone.
+ * the microphone. When the hub offers uplink variants (to admins only), a picker beside the button
+ * chooses the one the next unmute asks for, and a Loudness slider tries a boost for the next unmute
+ * without saving it; "Save for this camera" stores it as the camera's talk_gain_db.
  */
-export function TalkControl({ talkWs, ready, micFactory = browserMic, socketFactory = browserTalkSocket }: TalkControlProps) {
+export function TalkControl({
+  talkWs,
+  ready,
+  cameraId,
+  micFactory = browserMic,
+  socketFactory = browserTalkSocket,
+  saveGain = saveCameraTalkGain,
+}: TalkControlProps) {
   const [phase, setPhase] = useState<MicPhase>({ kind: 'off' });
+  const [variants, setVariants] = useState<TalkVariant[] | null>(null);
+  const [variant, setVariant] = useState('');
+  const [inUse, setInUse] = useState('');
+  const [offer, setOffer] = useState<GainOffer | null>(null);
+  const [gain, setGain] = useState(0);
+  const [gainInUse, setGainInUse] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveNote, setSaveNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const touchedRef = useRef(false); // the admin moved the slider: it no longer follows the hub's default
   const micRef = useRef<MicCapture | null>(null);
   const socketRef = useRef<TalkSocketLike | null>(null);
   const liveRef = useRef(false);
@@ -105,6 +143,21 @@ export function TalkControl({ talkWs, ready, micFactory = browserMic, socketFact
       if (socketRef.current !== socket) return;
       const msg = parseTalk(ev.data);
       if (!msg) return;
+      if (Array.isArray(msg.variants) && msg.variants.length) {
+        setVariants(msg.variants);
+        setVariant((v) => v || msg.variant || msg.variants![0]!.name);
+      }
+      if (typeof msg.gain === 'number' && msg.gain_from) {
+        const db = msg.gain;
+        if (msg.state === 'live' || msg.state === 'arming') {
+          setGainInUse(db);
+        } else if (msg.state === 'muted') {
+          // The camera's default for an unmute without a choice; the slider follows it until moved.
+          setOffer((o) => ({ db, from: msg.gain_from!, max: msg.gain_max ?? o?.max ?? GAIN_MAX_DB }));
+          if (!touchedRef.current) setGain(db);
+        }
+      }
+      if (msg.variant && (msg.state === 'live' || msg.state === 'arming')) setInUse(msg.variant);
       if (msg.state === 'live') {
         liveRef.current = true;
         setPhase({ kind: 'live' });
@@ -130,8 +183,29 @@ export function TalkControl({ talkWs, ready, micFactory = browserMic, socketFact
     const socket = socketRef.current;
     if (!socket || socket.readyState !== 1) return;
     if (!on) liveRef.current = false;
-    socket.send(JSON.stringify({ t: 'mic', on }));
+    // The loudness goes with the unmute only when it differs from the camera's default, so the hub's
+    // log says where the value in use came from.
+    const tried = offer && gain !== offer.db ? gain : undefined;
+    socket.send(micMessage(on, variants ? variant : undefined, tried));
     setPhase(on ? { kind: 'arming' } : { kind: 'muted' });
+  };
+
+  const saveForCamera = async () => {
+    if (!cameraId || saving) return;
+    const db = gain;
+    setSaving(true);
+    setSaveNote(null);
+    try {
+      await saveGain(cameraId, db);
+      if (!mountedRef.current) return;
+      touchedRef.current = false;
+      setOffer((o) => (o ? { ...o, db, from: 'camera' } : o));
+      setSaveNote({ ok: true, text: `Saved: ${signedDb(db)} for this camera, from the next unmute.` });
+    } catch (err) {
+      if (mountedRef.current) setSaveNote({ ok: false, text: `Not saved. ${describeError(err)}` });
+    } finally {
+      if (mountedRef.current) setSaving(false);
+    }
   };
 
   const live = phase.kind === 'live';
@@ -175,9 +249,26 @@ export function TalkControl({ talkWs, ready, micFactory = browserMic, socketFact
       >
         {button.label}
       </button>
+      {variants && (
+        <select
+          className="talk-variant"
+          aria-label="Talk uplink variant (admin, experimental)"
+          title={variants.find((v) => v.name === variant)?.summary}
+          value={variant}
+          onChange={(e) => setVariant(e.target.value)}
+          disabled={phase.kind === 'arming' || phase.kind === 'live'}
+        >
+          {variants.map((v) => (
+            <option key={v.name} value={v.name}>
+              {v.name}
+            </option>
+          ))}
+        </select>
+      )}
       {live && (
         <span className="talk-live" role="status">
-          ● Mic live
+          ● Mic live{variants && inUse ? ` · ${inUse}` : ''}
+          {offer && gainInUse !== null ? ` · ${signedDb(gainInUse)}` : ''}
         </span>
       )}
       {note && (
@@ -185,6 +276,53 @@ export function TalkControl({ talkWs, ready, micFactory = browserMic, socketFact
           {note}
         </span>
       )}
+      {variants && offer && (
+        <div className="talk-gain" role="group" aria-label="Talk loudness (admin)" data-testid="talk-gain">
+          <label htmlFor="talk-gain-slider">Loudness</label>
+          <input
+            id="talk-gain-slider"
+            type="range"
+            min={0}
+            max={offer.max}
+            step={1}
+            value={gain}
+            aria-valuetext={signedDb(gain)}
+            onChange={(e) => {
+              touchedRef.current = true;
+              setSaveNote(null);
+              setGain(Number(e.target.value));
+            }}
+          />
+          <span className="talk-gain-value" aria-hidden="true">
+            {signedDb(gain)}
+          </span>
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => void saveForCamera()}
+            disabled={!cameraId || saving || (offer.from === 'camera' && gain === offer.db)}
+            title={cameraId ? undefined : 'This view does not know which camera it is'}
+          >
+            {saving ? 'Saving…' : 'Save for this camera'}
+          </button>
+          <span className="talk-note" data-testid="talk-gain-note">
+            {gainNote(phase.kind === 'live' || phase.kind === 'arming', gain, gainInUse, offer)}
+          </span>
+          {saveNote && (
+            <span className={`talk-note${saveNote.ok ? '' : ' is-error'}`} role={saveNote.ok ? 'status' : 'alert'}>
+              {saveNote.text}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
+}
+
+/** What the loudness row says: the default and where it came from, and when a change applies. */
+function gainNote(unmuted: boolean, gain: number, inUse: number | null, offer: GainOffer): string {
+  const base = `Default ${signedDb(offer.db)}, from ${GAIN_FROM_TEXT[offer.from]}.`;
+  if (unmuted && inUse !== null && gain !== inUse) return `Takes effect at the next unmute (now ${signedDb(inUse)}). ${base}`;
+  if (gain !== offer.db) return `Tried at the next unmute, not saved. ${base}`;
+  return `${base} A change applies from the next unmute.`;
 }

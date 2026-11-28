@@ -4,7 +4,11 @@
  * The strip follows spike S4's ui_strip.c (no shadow or outline that could spill out of the
  * strip, the "let LVGL finish its repaint before the first frame" step); its content is the
  * product's: name, state, countdown, notes, volume, mute, Stop. LVGL callbacks never block:
- * Stop posts to the session task, volume and mute only store a value the speaker task applies. */
+ * Stop posts to the session task, volume and mute only store a value the speaker task applies.
+ *
+ * A doorbell-opened session ends by itself at its limit unless the screen is touched. The touch is
+ * caught by a transparent object under the strip's buttons that covers the whole screen: it has no
+ * style at all, so pressing it changes nothing LVGL would redraw (the band stays the decoder's). */
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -137,15 +141,24 @@ static void on_stop(lv_event_t *e)
     set_text(s_state, "Stopping...");
 }
 
+/* Any touch but Stop: someone is watching, so a doorbell session runs to the normal cap. */
+static void on_touch(lv_event_t *e)
+{
+    (void)e;
+    live_touch();
+}
+
 static void on_mute(lv_event_t *e)
 {
     (void)e;
+    live_touch();
     live_audio_set_muted(!live_audio_muted());
     show_volume();
 }
 
 static void on_volume(lv_event_t *e)
 {
+    live_touch();
     int dir = (int)(intptr_t)lv_event_get_user_data(e);
     int v = live_audio_volume() + dir * VOL_STEP;
     live_audio_set_volume(v < 0 ? 0 : (v > 100 ? 100 : v));
@@ -177,6 +190,16 @@ void ui_live_build(void)
     lv_obj_set_style_text_color(s_cover_name, lv_color_hex(COL_DIM), 0);
     lv_label_set_text(s_cover_name, "");
     lv_obj_align(s_cover_name, LV_ALIGN_CENTER, 0, 140);
+
+    /* the touch catcher: whole screen, above the cover, below the strip's buttons; no style, so a
+     * press never invalidates anything (lv_obj state changes without a style difference do not) */
+    lv_obj_t *touch = lv_obj_create(s_scr);
+    lv_obj_remove_style_all(touch);
+    lv_obj_set_pos(touch, 0, 0);
+    lv_obj_set_size(touch, UI_W, UI_H);
+    lv_obj_remove_flag(touch, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICK_FOCUSABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_flag(touch, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(touch, on_touch, LV_EVENT_PRESSED, NULL);
 
     /* the control strip: x 1120..1279 = panel rows 0..159 */
     lv_obj_t *strip = box(s_scr, LIVE_VIDEO_W, 0, LIVE_STRIP_W, UI_H, COL_STRIP);
@@ -324,6 +347,10 @@ bool ui_live_refresh(lv_obj_t *scr)
 
     size_t n = 0;
     buf[0] = '\0';
+    if (st.doorbell) {
+        /* two short lines: the strip is 144 px wide and the countdown above shows the time left */
+        append(buf, sizeof(buf), &n, "Doorbell: %u s\nTouch to keep it\n", (unsigned)st.doorbell_s);
+    }
     if (st.reduced) {
         int rssi = 0;
         if (wifi_mgr_rssi(&rssi)) {

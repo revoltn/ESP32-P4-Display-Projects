@@ -56,7 +56,7 @@ describe('the form reads the hub schema', () => {
   it('makes new items from defaults, with required fields to fill', () => {
     const cam = makeDefault(resolve(prop('system', 'cameras'), root).items!, root);
     expect(cam).toEqual({ id: '', name: '', blink_name: '', type: 'camera', order: 0, visible: true, blink_id: '',
-      highlights: { doorbell: { on: true, s: 30 }, motion: { on: true, s: 30 }, clip: { on: true, s: 30 } } });
+      highlights: { doorbell: { on: true, s: 30 }, motion: { on: true, s: 30 }, clip: { on: true, s: 30 } }, talk_gain_db: null });
     const errs = validate([cam], prop('system', 'cameras'), root, ['system', 'cameras']).map((e) => e.path);
     expect(errs).toEqual(['system.cameras.0.id', 'system.cameras.0.name']);
   });

@@ -5,6 +5,7 @@ import type { Camera, CameraCfg, ConfigBody } from '../../api/types';
 import { ErrorNotice, Loading, Notice, useConfirm } from '../../components/ui';
 import {
   DEFAULT_HIGHLIGHTS,
+  DEFAULT_TALK_GAIN_DB,
   DISPLAY_TILES,
   HIGHLIGHT_KEYS,
   HIGHLIGHT_LABELS,
@@ -19,7 +20,9 @@ import {
   shownOn,
   sortCameras,
   summaryFor,
+  TALK_GAIN_MAX_DB,
   validHighlightSeconds,
+  validTalkGain,
   withOrder,
   type HighlightKey,
 } from '../../lib/cameras';
@@ -85,6 +88,9 @@ export function describeChanges(base: Draft, draft: Draft, displayName: (id: str
       if (was.on !== now.on) out.push(`${c.name}: ${label} highlight ${now.on ? 'on' : 'off'}`);
       else if (was.s !== now.s) out.push(`${c.name}: ${label} highlight ${now.s} s`);
     }
+    const talkWas = old.talk_gain_db ?? null;
+    const talkNow = c.talk_gain_db ?? null;
+    if (talkWas !== talkNow) out.push(`${c.name}: talk loudness ${talkNow === null ? 'as all cameras' : `+${talkNow} dB`}`);
   }
   for (const c of base.cams) if (!after.has(c.id)) out.push(`Remove ${c.name}`);
   const keptBefore = base.cams.filter((c) => after.has(c.id)).map((c) => c.id);
@@ -112,6 +118,7 @@ export function rowErrors(cams: CameraCfg[]): Map<string, string[]> {
       const h = c.highlights?.[k];
       if (h && !validHighlightSeconds(h.s)) list.push(`${HIGHLIGHT_LABELS[k].title}: whole seconds from ${HL_MIN_S} to ${HL_MAX_S}.`);
     }
+    if (!validTalkGain(c.talk_gain_db)) list.push(`Talk loudness: whole dB from 0 to ${TALK_GAIN_MAX_DB}.`);
     const key = matchKey(c.blink_name);
     const twin = key ? cams.find((o) => o.id !== c.id && matchKey(o.blink_name) === key) : undefined;
     if (twin) list.push(`${twin.name || twin.id} has the same name in the Blink app; clips can go to only one of them.`);
@@ -140,7 +147,17 @@ function AddCamera({ cams, onAdd }: { cams: CameraCfg[]; onAdd: (cam: CameraCfg)
       return;
     }
     const id = freeId(cameraIdFor(inBlink), new Set(cams.map((c) => c.id)));
-    onAdd({ id, name: shown.slice(0, 64), blink_name: inBlink, type, order: cams.length + 1, visible: true, blink_id: '', highlights: DEFAULT_HIGHLIGHTS });
+    onAdd({
+      id,
+      name: shown.slice(0, 64),
+      blink_name: inBlink,
+      type,
+      order: cams.length + 1,
+      visible: true,
+      blink_id: '',
+      highlights: DEFAULT_HIGHLIGHTS,
+      talk_gain_db: null,
+    });
     setName('');
     setBlinkName('');
     setType('camera');
@@ -223,12 +240,57 @@ function Highlights({ cam, update }: { cam: CameraCfg; update: (fields: Partial<
   );
 }
 
+/**
+ * How loud talk from the browser reaches this camera's speaker: the setting for all cameras
+ * (system.live.talk_gain_db) or the camera's own talk_gain_db. Shown for every camera; only those
+ * that can talk use it.
+ */
+function TalkLoudness({ cam, systemGain, update }: { cam: CameraCfg; systemGain: number; update: (fields: Partial<CameraCfg>) => void }) {
+  const own = cam.talk_gain_db ?? null;
+  const value = own ?? systemGain;
+  const id = `cam-${cam.id}-talk`;
+  return (
+    <fieldset className="cam-hl cam-talk" data-testid={`talk-gain-${cam.id}`}>
+      <legend>Talk loudness</legend>
+      <label className="check" title="The boost for talking from the browser to this camera, when it has none of its own (All settings: system.live.talk_gain_db)">
+        <input
+          type="checkbox"
+          checked={own === null}
+          onChange={(e) => update({ talk_gain_db: e.target.checked ? null : systemGain })}
+          aria-label={`${cam.name}: talk loudness as all cameras`}
+        />{' '}
+        As all cameras (+{systemGain} dB)
+      </label>
+      <div className="cam-hl-item">
+        <input
+          id={id}
+          className="cam-talk-range"
+          type="range"
+          min={0}
+          max={TALK_GAIN_MAX_DB}
+          step={1}
+          value={value}
+          disabled={own === null}
+          aria-label={`${cam.name}: talk loudness in dB`}
+          aria-valuetext={`+${value} dB`}
+          onChange={(e) => update({ talk_gain_db: Number(e.target.value) })}
+        />
+        <span className="cam-talk-value" aria-hidden="true">
+          +{value} dB
+        </span>
+      </div>
+      <span className="muted small">Boost for talking from the browser; the live view can try values (admins).</span>
+    </fieldset>
+  );
+}
+
 function CameraRow({
   cam,
   index,
   count,
   live,
   timeZone,
+  systemGain,
   displays,
   onDisplay,
   displayFull,
@@ -243,6 +305,7 @@ function CameraRow({
   count: number;
   live: Camera | undefined;
   timeZone: string;
+  systemGain: number;
   displays: { id: string; name: string }[];
   onDisplay: (deviceId: string) => boolean;
   displayFull: (deviceId: string) => boolean;
@@ -302,6 +365,7 @@ function CameraRow({
           })}
         </div>
         <Highlights cam={cam} update={update} />
+        <TalkLoudness cam={cam} systemGain={systemGain} update={update} />
         <p className="muted small cam-meta">
           {live?.last_motion ? (
             <>
@@ -548,6 +612,7 @@ export function CamerasSettings() {
                 count={draft.cams.length}
                 live={liveById.get(cam.id)}
                 timeZone={timeZone}
+                systemGain={base.config.system.live?.talk_gain_db ?? DEFAULT_TALK_GAIN_DB}
                 displays={displays}
                 onDisplay={(d) => shownOn(draft.cams, draft.summaries[d] ?? []).has(cam.id)}
                 displayFull={(d) => shownOn(draft.cams, draft.summaries[d] ?? []).size >= DISPLAY_TILES}

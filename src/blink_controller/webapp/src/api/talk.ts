@@ -3,9 +3,13 @@
 // The microphone is captured with an AudioWorklet at the browser's own rate, averaged down to
 // 16 kHz mono and sent as 16-bit PCM in 20 ms frames (640 bytes) on WS /api/v1/live/{sid}/talk.
 // The microphone starts muted; the page sends {"t":"mic","on":true} to unmute, and frames only
-// while the hub says the mic is live. The hub turns the sound into AAC for the camera with an
-// uplink nobody has confirmed is heard at a camera yet.
+// while the hub says the mic is live. The hub turns the sound into AAC for the camera, louder by the
+// camera's talk loudness; its default uplink (pts90k) was heard at a Blink Video Doorbell on
+// 2026-11-28. An admin may pick another uplink variant and try a loudness per unmute
+// (docs/talk_uplink_research_v01.md).
 
+import { ApiError } from './client';
+import { api } from './endpoints';
 import type { SocketLike } from './live';
 
 export const PCM_RATE = 16000;
@@ -145,6 +149,12 @@ export const browserMic: MicFactory = async (onFrame) => {
   }
 };
 
+/** One way of sending the sound to the camera (hub talk.py VARIANTS), offered to admins only. */
+export interface TalkVariant {
+  name: string;
+  summary: string;
+}
+
 /** What the hub says on the talk socket. */
 export interface TalkMessage {
   t: 'talk';
@@ -152,6 +162,60 @@ export interface TalkMessage {
   reason?: string;
   detail?: string;
   camera_answered?: boolean;
+  /** The uplink variant in use (or, in the first message to an admin, the hub's default). */
+  variant?: string;
+  /** Only in the first message, and only to an admin: the variants an unmute may ask for. */
+  variants?: TalkVariant[];
+  /**
+   * Admins only: the loudness boost in dB. In `muted` messages the camera's default (what an unmute
+   * without `gain` gets); in `arming` and `live` the value in use.
+   */
+  gain?: number;
+  /** Where `gain` came from (hub talk.resolve_gain). */
+  gain_from?: GainSource;
+  /** Admins only, first message: the highest gain the hub takes (24). */
+  gain_max?: number;
+}
+
+export type GainSource = 'unmute' | 'camera' | 'env' | 'system';
+
+/** The hub's range for talk loudness (config_models.TALK_GAIN_MAX_DB), when it does not say. */
+export const GAIN_MAX_DB = 24;
+
+/** Where a loudness came from, in plain words. */
+export const GAIN_FROM_TEXT: Record<GainSource, string> = {
+  unmute: 'your choice for that unmute',
+  camera: "this camera's setting",
+  env: "the hub's environment (BLINK_HUB_TALK_GAIN_DB)",
+  system: 'the setting for all cameras',
+};
+
+/** The unmute or mute message; ``variant`` and ``gain`` only when an admin picked them. */
+export function micMessage(on: boolean, variant?: string, gain?: number): string {
+  if (!on) return JSON.stringify({ t: 'mic', on });
+  return JSON.stringify({ t: 'mic', on, ...(variant ? { variant } : {}), ...(gain !== undefined ? { gain } : {}) });
+}
+
+/**
+ * Store a camera's talk loudness (system.cameras[].talk_gain_db) through the usual config save:
+ * read the document with its ETag, change that one field, PATCH with If-Match. The merge patch
+ * replaces the whole camera list, so a save by someone else in between (412) is answered by reading
+ * again and changing only this field on the fresh copy, once. Throws the ApiError otherwise.
+ */
+export async function saveCameraTalkGain(cameraId: string, gainDb: number | null): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    const body = await api.config();
+    const cams = body.config.system.cameras ?? [];
+    if (!cams.some((c) => c.id === cameraId)) throw new Error('This camera is not in the settings yet, so its loudness cannot be saved.');
+    const cameras = cams.map((c) => (c.id === cameraId ? { ...c, talk_gain_db: gainDb } : c));
+    try {
+      await api.patchConfig({ system: { cameras } }, body.etag);
+      return;
+    } catch (err) {
+      if (attempt === 0 && err instanceof ApiError && err.status === 412) continue;
+      throw err;
+    }
+  }
 }
 
 export function parseTalk(data: unknown): TalkMessage | null {

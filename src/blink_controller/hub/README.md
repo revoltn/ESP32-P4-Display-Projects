@@ -176,6 +176,8 @@ app and its API answered on the web listener. Running on the home server since t
 | `BLINK_HUB_PUSH` | `1` = one of the two Blink push switches (the other is `system.push_events`); off by default |
 | `BLINK_HUB_PUSH_CLIENT_ID` | `auto` (default), `header` or `account`: which Blink client id the push calls use |
 | `BLINK_HUB_LOG_LEVEL` | `INFO` by default |
+| `BLINK_HUB_TALK_VARIANT` | Talk uplink variant for every talk socket; unset = `pts90k` (the one heard at the doorbell) |
+| `BLINK_HUB_TALK_GAIN_DB` | Last-resort talk loudness (0 to 24 dB); replaces `system.live.talk_gain_db` only. Leave unset |
 
 ## Running on an Unraid server
 
@@ -234,16 +236,33 @@ camera an hour, 4 viewers. The teardown always sends the relay's STOP and marks 
 done; no status reads or snapshots run while a live view is open. Costs and the motion-triggered
 variant: [docs/live_view_costs_and_next_features_v01.md](../docs/live_view_costs_and_next_features_v01.md).
 
+**Doorbell press and live view** (2026-11-28, FR-LIVE-13 to 15): the hub never starts a live view on a press; a
+display (`device.live.auto_open_doorbell`) or a browser (its own "Open live view when the doorbell is pressed")
+asks with `POST /live` like a tap, under the same open limit and rest time. `system.live.doorbell_s` (default 60,
+15 to 300) is how long such a doorbell-opened view runs from its first picture before the display or page closes
+it, unless someone touches it. Displays read it in `GET /device/config` (`system.live`); every web role reads it on
+`GET /me` as `live_doorbell_s` (`GET /config` is admin-only). The hub itself does not time these views: its own
+cap (`cap_s`) still applies to every session.
+
 **Talk** (`talk.py`, experimental, ahead of M5): inside a live view a browser opens
 `WS /api/v1/live/{sid}/talk` (one talker per session) and sends 16 kHz mono PCM in 20 ms frames. The
 microphone starts muted and nothing goes to Blink until the page sends `{"t":"mic","on":true}` while
 the picture is streaming. The hub encodes AAC-LC ADTS with FFmpeg and writes it on the live view's
-own relay connection with blinkpy PR #1303's framing: session command 3 (start audio), the camera's
-9-byte audio-config answer (waited for 5 s; sent anyway without it), then message type 0x05 per ADTS
-frame numbered from 100001; session command 4 on mute. No open project has reported audio heard at
-a camera this way, so every step logs a `talk:` line (`docker logs blink-hub | grep talk:`). The
-vendored `immis.py` reads the 0x0C audio-config message as 9 bytes without a payload (see its
-PROVENANCE.md).
+own relay connection with the uplink variant `pts90k` (session command 3 to start audio, one 0x05
+message per ADTS frame with a 90 kHz timestamp from 0, session command 4 on mute), which was **heard
+at the Blink Video Doorbell on 2026-11-28**. Admins can pick another variant per unmute
+(`docs/talk_uplink_research_v01.md`; `BLINK_HUB_TALK_VARIANT` overrides the default). Every step logs
+a `talk:` line (`docker logs blink-hub | grep talk:`), including `first audio frame N ms after
+unmute` and the loudness with where it came from. The vendored `immis.py` reads the 0x0C
+audio-config message as 9 bytes without a payload (see its PROVENANCE.md).
+
+Talk loudness: the encoder boosts the microphone (rumble cut, compressor, makeup gain, limiter) by
+`system.live.talk_gain_db` (default 12 dB, 0 to 24) or the camera's own `talk_gain_db` (Settings >
+Cameras), read at each unmute, so a change needs no restart. An admin may send `"gain"` with one
+unmute to try a value (the talk control's Loudness slider). `BLINK_HUB_TALK_GAIN_DB`, only if set,
+replaces the system value but never a camera's or an unmute's; leave it unset so the web app's
+settings apply. The encoder is started when the talk socket opens and kept warm while muted
+(nothing goes to Blink until the unmute); each mute replaces it with a clean one.
 
 `blink_guard.py` refuses, before anything leaves: hosts other than Blink's REST and OAuth services,
 plain HTTP, any DELETE, a scripted sign-in, the USB clip list (B15), formatting the drive and deleting

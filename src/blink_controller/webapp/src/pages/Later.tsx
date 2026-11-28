@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 const TEXT: Record<string, { title: string; body: string }> = {
   live: {
     title: 'Live view',
-    body: 'Live video with sound starts from the Cameras page: tap a camera’s picture. It needs the hub’s Blink sign-in, and it wakes the camera, so it stops when you close it.',
+    body: 'Live video with sound starts from the Cameras page: tap a camera’s picture. It needs the hub’s Blink sign-in, and it wakes the camera, so it stops when you close it. A doorbell press can open it by itself: tick “Open live view when the doorbell is pressed” in the bell menu at the top (this browser only; it closes after a minute unless you use it).',
   },
   zones: {
     title: 'Zones',

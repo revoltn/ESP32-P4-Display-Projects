@@ -309,6 +309,25 @@ Two layers, kept apart because they cost different things:
 - Config: `system.doorbell: {snapshot: true, live_on_display: false}`. The second switch opens live
   view on the display at a press; the firmware code exists and is off. Both cost battery per press.
 
+**Kent (live view on a press):** "doorbell press = live view - yes please. After an amount of time,
+this should go back to home page", and does the web app do it too?
+
+**Built 2026-11-28 (not yet flashed, deployed or tried with a real press):**
+
+- The display switch is `auto_open_doorbell` in each display's `live` block (`esp_devices`, in the
+  configuration editor), not `system.doorbell.live_on_display`. A live view it opens now ends by
+  itself after `system.live.doorbell_s` (new, default 60 s, 15 to 300) of picture and the summary
+  screen comes back; the countdown on the screen shows it. A touch on the live screen (anything but
+  Stop) means someone is watching: it then runs to the normal 5-minute cap. Firmware 0.3.2-db-dev.
+- The web app: a doorbell toast has a **Watch live** button. A per-browser switch in the bell menu,
+  **Open live view when the doorbell is pressed** (off by default), opens the doorbell's live view by
+  itself while the page is showing and nothing else is live, shows "Opened by the doorbell - closes in
+  N s", and after the same `doorbell_s` closes it and returns to the page you were on. A click, tap or
+  key in the view keeps it open. Never in a hidden tab, for an old press (over 30 s) or a repeat.
+- The hub still never starts a live view on its own; each view is asked for by a display or a browser,
+  under Blink's limits (opens per hour, rest time). Requirements FR-LIVE-13 to 15, FR-WEB-28 and 29.
+- Not built yet: the snapshot with the alert (the bullets above).
+
 ### 5.2 Health watch
 
 **Kent:** also alerts for these things.

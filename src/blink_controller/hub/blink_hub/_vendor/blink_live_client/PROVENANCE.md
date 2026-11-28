@@ -9,7 +9,9 @@
 > whose id is not a plain number instead of failing. Since 2026-11-22 the hub's `immis.py` also reads
 > message type 0x0C (the camera's audio config, a fixed 9 bytes with no payload, as in blinkpy PR
 > #1303) without treating its last four bytes as a length, and counts the other message types it
-> skips; this is for experimental talk (`hub/blink_hub/talk.py`). The SHA256 table below is the
+> skips; this is for experimental talk (`hub/blink_hub/talk.py`). Since 2026-11-28 it also keeps the
+newest 64 non-media messages with their arrival time (`control`, `control_total`) so a talk try can
+log what the relay said during it (`docs/talk_uplink_research_v01.md`). The SHA256 table below is the
 > spike's copy. The text below was written for spike H1.
 
 | | |

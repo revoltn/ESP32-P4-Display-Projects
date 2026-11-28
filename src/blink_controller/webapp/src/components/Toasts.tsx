@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink } from 'react-router';
 import { api } from '../api/endpoints';
 import { capitalize, toastHeadline, toastLifetimeMs, type Toast } from '../lib/alerts';
+import { doorbellLimitS } from '../lib/doorbellLive';
 import { ago } from '../lib/time';
 import { useCameras } from '../state/cameras';
 import { useAlerts } from '../state/alerts';
@@ -9,7 +10,7 @@ import { useSession } from '../state/session';
 import { BellIcon } from './BellIcon';
 import { Notice } from './ui';
 
-function ToastCard({ toast, cameraName, onDismiss }: { toast: Toast; cameraName: string; onDismiss: () => void }) {
+function ToastCard({ toast, cameraName, onDismiss, onWatch }: { toast: Toast; cameraName: string; onDismiss: () => void; onWatch: () => void }) {
   const [paused, setPaused] = useState(false);
   const [broken, setBroken] = useState(false);
   const dismiss = useRef(onDismiss);
@@ -63,6 +64,14 @@ function ToastCard({ toast, cameraName, onDismiss }: { toast: Toast; cameraName:
       ) : (
         <div className="toast-link">{body}</div>
       )}
+      {toast.kind === 'doorbell' && (
+        // The toast stays: if the hub refuses (rest time, opens per hour), the live view says why and this is still here.
+        <div className="toast-actions">
+          <button type="button" className="btn btn-small btn-primary" onClick={onWatch} aria-label={`Watch live: ${cameraName}`} data-testid="toast-watch">
+            Watch live
+          </button>
+        </div>
+      )}
       <button type="button" className="btn-plain toast-close" onClick={onDismiss} aria-label={`Dismiss: ${headline}`}>
         ×
       </button>
@@ -71,12 +80,12 @@ function ToastCard({ toast, cameraName, onDismiss }: { toast: Toast; cameraName:
 }
 
 function ToastList() {
-  const { toasts, dismissToast } = useAlerts();
+  const { toasts, dismissToast, live } = useAlerts();
   const { nameOf } = useCameras();
   return (
     <>
       {toasts.map((t) => (
-        <ToastCard key={t.id} toast={t} cameraName={nameOf(t.camera)} onDismiss={() => dismissToast(t.id)} />
+        <ToastCard key={t.id} toast={t} cameraName={nameOf(t.camera)} onDismiss={() => dismissToast(t.id)} onWatch={() => live.open(t.camera)} />
       ))}
     </>
   );
@@ -116,10 +125,10 @@ export function SoundGate() {
   );
 }
 
-/** This browser's alert settings: sound and desktop notifications. Everyone may change them. */
+/** This browser's alert settings: sound, desktop notifications, live view on a doorbell press. Everyone may change them. */
 export function AlertMenu() {
-  const { sound, desktop, unread } = useAlerts();
-  const { isAdmin } = useSession();
+  const { sound, desktop, unread, autoLive } = useAlerts();
+  const { isAdmin, me } = useSession();
   const supported = desktop.permission !== 'unsupported';
   return (
     <details className="alert-menu">
@@ -151,6 +160,15 @@ export function AlertMenu() {
             : desktop.permission === 'denied'
               ? 'Notifications are blocked for this site in the browser settings.'
               : 'Shown only while this page is open in a tab, and only when you are looking elsewhere. The browser asks once when you turn this on.'}
+        </p>
+        <label className="check">
+          <input type="checkbox" checked={autoLive.on} onChange={(e) => autoLive.setOn(e.target.checked)} data-testid="auto-live" /> Open live view
+          when the doorbell is pressed
+        </label>
+        <p className="muted small">
+          Only while this page is showing and nothing else is live. It closes by itself {doorbellLimitS(me.live_doorbell_s)} s after the
+          picture starts, unless you click or tap it, and goes back to the page you were on. Each live view wakes the camera and uses
+          its battery.
         </p>
         {isAdmin && (
           <p>

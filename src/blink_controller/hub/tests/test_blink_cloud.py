@@ -10,6 +10,7 @@ import asyncio
 import ipaddress
 import socket
 import sys
+import time
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 import pytest
@@ -322,7 +323,14 @@ class FakeRelay:
         self.audio_config: bytes | None = None
         self.audio_config_event = asyncio.Event()
         self.kinds_seen: dict[int, int] = {}
+        self.control: list[tuple[float, int, bytes]] = []
+        self.control_total = 0
         FakeRelay.made.append(self)
+
+    def arrive(self, message: bytes) -> None:
+        """A control message from the camera, as the real reader records it."""
+        self.control.append((time.monotonic(), message[0], message[:16]))
+        self.control_total += 1
 
     async def __aenter__(self):
         return self
@@ -417,30 +425,59 @@ async def test_talk_uses_blinkpy_pr_1303_framing_on_the_live_relay(make_cloud, f
     assert await upstream.talk_start(0.05) is None
     assert made.writer.data == bytes([0x17, 0, 0, 0, 3, 0, 0, 0, 0])
 
-    # The camera's 9-byte audio-config answer comes back from talk_start.
-    made.writer.data = b""
+    # A 0x0C from before the start (the camera sends one at session start) is not an answer ...
     config = bytes([0x0C, 0xA0, 0, 0, 3, 0, 0, 0, 0])
-    made.audio_config = config
-    made.audio_config_event.set()
+    made.arrive(config)
+    made.writer.data = b""
+    assert await upstream.talk_start(0.05) is None
+    # ... one that arrives after it is, and so is a 0x18; anything else is not.
+    made.writer.data = b""
+
+    async def answer(*messages: bytes) -> None:
+        await asyncio.sleep(0.05)
+        for message in messages:
+            made.arrive(message)
+
+    task = asyncio.create_task(answer(bytes([0x13, 0, 0, 0, 1, 0, 0, 0, 0]), config))
     assert await upstream.talk_start(1.0) == config
+    await task
+    state = bytes([0x18, 0, 0, 0, 4, 0, 0, 0, 0])
+    task = asyncio.create_task(answer(state))
+    assert await upstream.talk_start(1.0) == state
+    await task
+    total, seen = upstream.talk_observed(0)
+    assert total == 4 and [kind for _, kind, _ in seen] == [0x0C, 0x13, 0x0C, 0x18]
+    assert upstream.talk_observed(3)[1][0][1] == 0x18 and upstream.talk_observed(4) == (4, [])
 
     made.writer.data = b""
     await upstream.talk_send(b"\xff\xf1AAA")
     await upstream.talk_send(b"\xff\xf1BB")
     assert made.writer.data == (bytes([0x05]) + (100001).to_bytes(4, "big") + (5).to_bytes(4, "big") + b"\xff\xf1AAA"
                                 + bytes([0x05]) + (100002).to_bytes(4, "big") + (4).to_bytes(4, "big") + b"\xff\xf1BB")
+    # talk.py's own messages go out as built; audio ones are counted.
+    made.writer.data = b""
+    audio = bytes([0x05, 0, 0, 0x16, 0x80, 0, 0, 0, 2]) + b"\xff\xf1"
+    await upstream.talk_raw(audio)
+    await upstream.talk_raw(bytes([0x12, 0, 0, 3, 0xE8, 0, 0, 0, 0]))
+    assert made.writer.data == audio + bytes([0x12, 0, 0, 3, 0xE8, 0, 0, 0, 0])
     made.writer.data = b""
     await upstream.talk_stop()
     assert made.writer.data == bytes([0x17, 0, 0, 0, 4, 0, 0, 0, 0])
     made.kinds_seen[0x12] = 3
     diag = upstream.talk_diagnostics()
-    assert diag["frames"] == 2 and diag["start_commands"] == 2 and diag["other_message_types"] == {"0x12": 3}
+    assert diag["frames"] == 3 and diag["bytes"] == 11 and diag["last_sequence"] == 5760
+    assert diag["start_commands"] == 4 and diag["other_message_types"] == {"0x12": 3}
 
     await packets.aclose()
     await upstream.close()
     with pytest.raises(BlinkUnavailable):
         await upstream.talk_send(b"\xff\xf1CC")
+    with pytest.raises(BlinkUnavailable):
+        await upstream.talk_raw(audio)
     await upstream.talk_stop()  # never raises
+    # After the close the log can still say what the relay sent (the field log of 2026-11-28 could not).
+    assert upstream.talk_diagnostics()["other_message_types"] == {"0x12": 3}
+    assert upstream.talk_observed(0)[0] == 4
 
 
 async def test_the_relay_reader_takes_the_audio_config_as_nine_bytes_without_a_payload():
@@ -459,6 +496,12 @@ async def test_the_relay_reader_takes_the_audio_config_as_nine_bytes_without_a_p
     assert await anext(packets) == ts
     assert stream.audio_config == bytes([0x0C, 0xA0, 0, 0, 3, 0, 0, 0, 0x10]) and stream.audio_config_event.is_set()
     assert stream.kinds_seen == {0x12: 1}
+    # Talk diagnostics: every control message with its arrival time and first 16 bytes, 0x0C included.
+    assert stream.control_total == 2
+    assert [(kind, head) for _, kind, head in stream.control] == [
+        (0x0C, bytes([0x0C, 0xA0, 0, 0, 3, 0, 0, 0, 0x10])),
+        (0x12, bytes([0x12, 0, 0, 3, 0xE8, 0, 0, 0, 2, 0, 0])),
+    ]
     with pytest.raises(BlinkError):
         await anext(packets)
 

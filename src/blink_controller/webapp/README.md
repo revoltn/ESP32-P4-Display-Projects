@@ -16,12 +16,12 @@ toasts, sound, unread count, the dashboard tile highlight, the Alerts settings p
 
 | Page | What it does | Who |
 |---|---|---|
-| Cameras (`/`) | One tile per camera (see "Alerts in the app" for the highlight and the Armed / Disarmed chip): latest still at the tile's size (`?w&h&fit=cover&fmt=webp`, a `srcset`), last event, status, unreviewed count, "Refresh snapshot", "Events". Tapping the still (or "Live") opens **live view** with sound (`components/LiveView.tsx`, mpegts.js loaded on first use): "Waking the camera…", then a countdown to Blink's 5-minute limit; Stop, Escape, a click outside or hiding the tab ends it. "🔊 Mute" / "🔇 Muted" switches the camera's sound, as on the display. When the hub offers talk, "🎙 Use microphone" asks the browser for the microphone (needs https, which Pangolin gives) and connects muted; "Unmute mic" sends sound (a red "● Mic live" shows while it does), "Mute mic" stops it, and closing the view releases the microphone (`components/TalkControl.tsx`, `api/talk.ts`: an AudioWorklet averages the browser's rate down to 16 kHz, 20 ms PCM frames, echo cancellation on). Talk is experimental: whether the camera plays it is not yet known. A refusal shows the hub's reason and how long to wait. While the hub has no Blink client the snapshot answer is a plain note, not an error. | everyone |
+| Cameras (`/`) | One tile per camera (see "Alerts in the app" for the highlight and the Armed / Disarmed chip): latest still at the tile's size (`?w&h&fit=cover&fmt=webp`, a `srcset`), last event, status, unreviewed count, "Refresh snapshot", "Events". Tapping the still (or "Live") opens **live view** with sound (`components/LiveView.tsx`, mpegts.js loaded on first use): "Waking the camera…", then a countdown to Blink's 5-minute limit; Stop, Escape, a click outside or hiding the tab ends it. "🔊 Mute" / "🔇 Muted" switches the camera's sound, as on the display. When the hub offers talk, "🎙 Use microphone" asks the browser for the microphone (needs https, which Pangolin gives) and connects muted; "Unmute mic" sends sound (a red "● Mic live" shows while it does), "Mute mic" stops it, and closing the view releases the microphone (`components/TalkControl.tsx`, `api/talk.ts`: an AudioWorklet averages the browser's rate down to 16 kHz, 20 ms PCM frames, echo cancellation on). Talk was heard at the Blink Video Doorbell on 2026-11-28 (uplink `pts90k`). Admins also get the uplink variant picker and a **Loudness** slider (0 to 24 dB, starting at the camera's default and saying where it comes from) that is sent with the next unmute only, plus "Save for this camera", which stores the value as the camera's `talk_gain_db` through the config save (`api/talk.ts` `saveCameraTalkGain`); a change while unmuted takes effect at the next unmute. Viewers see neither. A refusal shows the hub's reason and how long to wait. While the hub has no Blink client the snapshot answer is a plain note, not an error. | everyone |
 | Events (`/events`) | Newest first, cursor paging ("Load more"), filters for camera, kind, date range (days in the hub's zone), reviewed, pinned, what was seen (Person / Vehicle / Animal chips) and Unread. Filters live in the address, so a link reproduces the view. Rows show label badges, and unread ones are marked (accent edge, "Unread"). "Mark all reviewed" sets this user's read watermark (`POST /events/mark-all-reviewed`). | everyone |
 | Timeline (`/timeline`) | Every camera in a row over one time axis; a bar per event, coloured by what happened; drag across the bars to zoom, hover for a preview, click to see the picture and play the clip; Export to a USB drive (admins). See "Timeline" below. | everyone (Export: admins) |
 | Event (`/events/:id`) | Clip player (HTTP Range), stills strip with a larger view, download, mark reviewed. **What was seen**: the detector's labels and, on the best still, a box round each thing it counted (the hub's fractions). **Alerts**: what each rule did with the event, announced or held back with the reason in plain words and each target's delivery ("why was I not told"). Pin and delete for admins. | everyone |
 | System (`/system`) | Hub version and uptime, time zone, share and library usage, each display (online, last contact, drive state as reported, card, Wi-Fi, firmware), Blink state, the hub log (system events). Admins: retention clean-up, Blink sign-in. | everyone |
-| Settings > Cameras (`/settings`) | The camera list in plain controls: name, name in the Blink app, kind (camera or doorbell), show or hide, order, which cameras get one of each display's 4 tiles, remove, and add a camera before its first clip. One save; the display follows within seconds. Help on adding a camera to Blink (the Blink app's QR code scan). | admins |
+| Settings > Cameras (`/settings`) | The camera list in plain controls: name, name in the Blink app, kind (camera or doorbell), show or hide, order, which cameras get one of each display's 4 tiles, talk loudness ("As all cameras (+N dB)" or the camera's own on a 0-24 dB slider, `talk_gain_db`), remove, and add a camera before its first clip. One save; the display follows within seconds. Help on adding a camera to Blink (the Blink app's QR code scan). | admins |
 | Settings > Alerts (`/settings/alerts`) | Detector status and the hourly send count (a warning when label rules exist but the detector is unavailable); **targets** (add with a service form that builds the Apprise address in the browser, "Send test", replace address, turn off, remove); **rules** (name, cameras, labels, time windows, cooldowns, tell the app and/or targets, which targets, title and message templates with the allowed names, "Person at any camera" template); **snooze** (all, one camera or one rule; 30 min, 1 h, 4 h, clear). | admins |
 | Settings, other tabs | All settings (`/settings/config`): configuration editor generated from the hub's JSON Schema, with history and going back to a version; Displays (add, new key, remove, send a command); Secrets (names only; set and delete). | admins |
 
@@ -83,6 +83,19 @@ detector record) and `lib/chime.ts` (WebAudio).
   link) ends it, and the same event does not bring it back; a newer one shows it again. The live-view picture
   keeps the border (in the highlight's colour) while it is active. Logic: `lib/alerts.ts` (`highlightReducer`),
   wiring: `state/alerts.tsx`, drawing: `TileHighlight` in `pages/Dashboard.tsx`.
+- **Doorbell press and live view (FR-WEB-28, FR-WEB-29):** live view is one overlay for the whole app
+  (`components/LiveHost.tsx` in the layout; `state/alerts.tsx` holds which camera, one at a time), so it opens over
+  whatever page is open. A doorbell toast has **Watch live** (the toast stays; a refusal shows in the view). The
+  tile's bell takes no clicks, so a click on it reaches the picture and opens live view as before. The bell menu
+  has **Open live view when the doorbell is pressed** (this browser, `localStorage` `blinkhub.alerts.autolive`,
+  default off): when on, a doorbell message opens that camera's live view by itself if the page is visible
+  (`document.visibilityState`), nothing is live, the press is under 30 s old and not a repeat inside the 30 s
+  dedupe window (the alert for the same press included); a hidden tab gets the toast and sound only. The view
+  says "Opened by the doorbell - closes in N s", counting `live_doorbell_s` (from `GET /me`, every role; 60 when an
+  older hub omits it) from the first picture (or from a refusal or end shown without one), then closes and goes
+  back to the address the page had when it opened. A click, tap or key inside the view shows "Staying open" and
+  cancels that; Close / Stop and Escape work as before. The page only asks the hub (POST /live) like a tap would:
+  the hub's open limit and rest time apply. Rules: `lib/doorbellLive.ts`; clock and texts: `LiveView` `autoClose`.
 
 ### Timeline
 
@@ -237,7 +250,12 @@ the unit tests only. `e2e/timeline.spec.ts` (runs last: it adds events) fills th
 events (`hub/tools/seed_timeline.py`, ~1,900 events borrowing the fake card's clips and pictures), then drags to zoom,
 cancels with Esc, zooms with Ctrl+wheel, goes Back, reopens the link, hovers, clicks, plays the clip, walks earlier and
 later, types dates, uses the presets and clusters, sees a new clip arrive live, exports a ZIP and checks it with Python,
-and uses the phone layout with real touch input (screenshots 23 to 31). Screenshots go to `_e2e/shots/` (or
+and uses the phone layout with real touch input (screenshots 23 to 31). `e2e/doorbell-live.spec.ts` plays the hub's part
+where Blink would be (doorbell and live messages on the page's socket, POST /live answered, a silent video socket):
+press, toast, Watch live; then the bell-menu switch, a press opening live view on Events, the countdown from the
+picture (`system.live.doorbell_s` set to 15 through the real config API and read by a viewer on `/me`), Back moving
+the page underneath, the view closing by itself and the page back on Events, and no second open for a repeat press
+(screenshots 32 to 36). Screenshots go to `_e2e/shots/` (or
 `E2E_SHOTS`). The teardown stops the hub. Clip playback needs H.264: run with `E2E_CHANNEL=msedge` (or chrome).
 
 ## Layout
@@ -298,7 +316,9 @@ in **Safari**; the "Enable sound" gate on iOS; and the detector's labels and box
 test hub has no model). Look at the screenshots in `_e2e/shots/` (13 to 19) after a run. The Timeline has not been
 tried with a real trackpad pinch, on a real phone or in Safari, nor with Kent's real data (only with made-up events);
 the export's folder writer has run only against a fake folder (the e2e test checks the ZIP path), and a ZIP over 4 GB
-has not been made (ZIP64 is tested with a lowered limit).
+has not been made (ZIP64 is tested with a lowered limit). The doorbell live view (Watch live, auto-open, its countdown)
+has only run against a fake POST /live and a silent video socket: never with a real press, a real camera waking, or a
+real refusal from Blink.
 
 ## Hub gaps
 

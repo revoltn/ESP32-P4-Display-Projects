@@ -14,6 +14,7 @@ export function me(role: 'admin' | 'viewer', overrides: Partial<Me> = {}): Me {
     hub_version: '0.1.0',
     blink: 'not_configured',
     caps: { snapshot: false, live: false, talk: false, arm: false },
+    live_doorbell_s: 60,
     ...overrides,
   };
 }

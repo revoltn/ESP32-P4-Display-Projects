@@ -196,15 +196,18 @@ bc_err_t bc_hubmsg_parse_register(const char *json, size_t len, bc_register_ans_
 
 /* ---- GET /device/config ------------------------------------------------------------------------ */
 
-/* device.live: what the display asks for in POST /live. Out-of-range values are clamped. */
+/* device.live: what the display asks for in POST /live. Out-of-range values are clamped.
+ * doorbell_s is the one member from system.live: how long a session opened by a doorbell press runs
+ * before it ends by itself (bc_live_limit_t). An older hub does not send it: 60. */
 typedef struct {
     char     fit[8];                   /* "contain" or "cover" */
     uint8_t  fps_max;                  /* 1..15 */
     uint8_t  quality;                  /* 30..90 */
     bool     auto_open_doorbell;
+    uint16_t doorbell_s;               /* system.live.doorbell_s: 60, 15..300 */
 } bc_livecfg_t;
 
-/* The hub's defaults: contain, 15 fps, quality 60, no auto-open. */
+/* The hub's defaults: contain, 15 fps, quality 60, no auto-open, doorbell sessions 60 s. */
 void bc_livecfg_default(bc_livecfg_t *c);
 
 /* device.alerts: what the display does with an alert. Defaults (the hub's) when the block, or a

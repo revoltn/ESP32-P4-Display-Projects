@@ -6,6 +6,7 @@
 
 #include "bc_hubmsg.h"
 #include "bc_json.h"
+#include "bc_live.h"
 
 /* ---- small helpers ---------------------------------------------------------------------- */
 
@@ -753,6 +754,41 @@ static bool parse_cfg_card(bc_json_t *j, bc_devcfg_t *out)
     return bc_json_ok(j);
 }
 
+static uint16_t clamp_u16(uint64_t v, uint16_t lo, uint16_t hi)
+{
+    return v < lo ? lo : (v > hi ? hi : (uint16_t)v);
+}
+
+/* system.live: only doorbell_s is the display's business (cap_s, rest_s and the rest are the hub's).
+ * A wrong type leaves the default; numbers are clamped to 15..300. */
+static bool parse_cfg_syslive(bc_json_t *j, bc_livecfg_t *out)
+{
+    char key[24];
+    if (bc_json_peek(j) != BC_JSON_OBJECT) {
+        return bc_json_skip(j);
+    }
+    if (!bc_json_enter_object(j)) {
+        return false;
+    }
+    while (bc_json_next_member(j, key, sizeof(key))) {
+        bool ok;
+        if (strcmp(key, "doorbell_s") == 0) {
+            uint64_t v = 0;
+            bool have = false;
+            ok = get_u64(j, &v, &have);
+            if (have) {
+                out->doorbell_s = clamp_u16(v, BC_DOORBELL_S_MIN, BC_DOORBELL_S_MAX);
+            }
+        } else {
+            ok = bc_json_skip(j);           /* cap_s, rest_s, opens_per_hour, linger_s */
+        }
+        if (!ok) {
+            return false;
+        }
+    }
+    return bc_json_ok(j);
+}
+
 static bool parse_cfg_system(bc_json_t *j, bc_devcfg_t *out)
 {
     char key[24];
@@ -767,8 +803,10 @@ static bool parse_cfg_system(bc_json_t *j, bc_devcfg_t *out)
             ok = get_str(j, out->tz_posix, sizeof(out->tz_posix));
         } else if (strcmp(key, "card") == 0) {
             ok = parse_cfg_card(j, out);
+        } else if (strcmp(key, "live") == 0) {
+            ok = parse_cfg_syslive(j, &out->live);
         } else {
-            ok = bc_json_skip(j);           /* cameras, snapshots, live, push_events */
+            ok = bc_json_skip(j);           /* cameras, snapshots, push_events */
         }
         if (!ok) {
             return false;
@@ -809,6 +847,7 @@ void bc_livecfg_default(bc_livecfg_t *c)
     c->fps_max = 15;
     c->quality = 60;
     c->auto_open_doorbell = false;
+    c->doorbell_s = BC_DOORBELL_S_DEFAULT;
 }
 
 static uint8_t clamp_u8(uint64_t v, uint8_t lo, uint8_t hi)
@@ -870,11 +909,6 @@ void bc_alertcfg_default(bc_alertcfg_t *c)
     c->quiet_end = 7 * 60;
     c->ring_s = 30;
     c->hl_s = 30;
-}
-
-static uint16_t clamp_u16(uint64_t v, uint16_t lo, uint16_t hi)
-{
-    return v < lo ? lo : (v > hi ? hi : (uint16_t)v);
 }
 
 /* device.alerts. A member of the wrong type, or a quiet window that does not parse, leaves the

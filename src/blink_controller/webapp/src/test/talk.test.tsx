@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/client';
 import { browserMic, createDownsampler, MicError, workletSource, WORKLET_NAME, type MicFactory, type TalkSocketLike } from '../api/talk';
 import { TalkControl } from '../components/TalkControl';
-import { camera, me } from './fixtures';
+import { camera, configBody, me } from './fixtures';
 import { FakeHub, renderApp } from './harness';
 
 vi.mock('mpegts.js', () => ({
@@ -116,6 +117,44 @@ describe('the microphone control', () => {
     expect(socket.closed).toBe(true);
   });
 
+  it('offers the uplink variants only when the hub lists them (admins), and sends the pick with the unmute', async () => {
+    const { factory } = fakeMic();
+    render(<TalkControl talkWs="/t" ready micFactory={factory} socketFactory={(url) => new FakeTalkSocket(url)} />);
+    fireEvent.click(screen.getByRole('button', { name: '🎙 Use microphone' }));
+    await waitFor(() => expect(FakeTalkSocket.made).toHaveLength(1));
+    const socket = FakeTalkSocket.made[0]!;
+    socket.hub({
+      state: 'muted',
+      variant: 'pr1303',
+      variants: [
+        { name: 'pr1303', summary: 'the first try' },
+        { name: 'pts90k', summary: 'PNS off, 90 kHz timestamps' },
+      ],
+    });
+    const picker = await screen.findByRole('combobox', { name: /uplink variant/ });
+    expect(picker).toHaveValue('pr1303');
+    fireEvent.change(picker, { target: { value: 'pts90k' } });
+    fireEvent.click(screen.getByRole('button', { name: '🎙 Unmute mic' }));
+    expect(socket.texts()).toEqual([{ t: 'mic', on: true, variant: 'pts90k' }]);
+    expect(picker).toBeDisabled();
+    socket.hub({ state: 'live', camera_answered: true, variant: 'pts90k' });
+    expect(await screen.findByRole('status')).toHaveTextContent('Mic live · pts90k');
+    fireEvent.click(screen.getByRole('button', { name: '🎙 Mute mic' }));
+    expect(socket.texts()[1]).toEqual({ t: 'mic', on: false });
+    expect(picker).toBeEnabled();
+  });
+
+  it('shows no picker to a viewer (the hub sends no list) and sends no variant', async () => {
+    const { factory } = fakeMic();
+    render(<TalkControl talkWs="/t" ready micFactory={factory} socketFactory={(url) => new FakeTalkSocket(url)} />);
+    fireEvent.click(screen.getByRole('button', { name: '🎙 Use microphone' }));
+    await waitFor(() => expect(FakeTalkSocket.made).toHaveLength(1));
+    FakeTalkSocket.made[0]!.hub({ state: 'muted' });
+    fireEvent.click(await screen.findByRole('button', { name: '🎙 Unmute mic' }));
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(FakeTalkSocket.made[0]!.texts()).toEqual([{ t: 'mic', on: true }]);
+  });
+
   it('waits for the picture before the mic may go live', async () => {
     const { factory } = fakeMic();
     render(<TalkControl talkWs="/t" ready={false} micFactory={factory} socketFactory={(url) => new FakeTalkSocket(url)} />);
@@ -146,6 +185,124 @@ describe('the microphone control', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('kim is already talking');
     expect(mic.stopped).toBe(1);
     expect(FakeTalkSocket.made[0]!.closed).toBe(true);
+  });
+});
+
+describe('talk loudness (admins)', () => {
+  const ADMIN_OFFER = {
+    state: 'muted',
+    variant: 'pts90k',
+    variants: [
+      { name: 'pts90k', summary: 'heard at the doorbell' },
+      { name: 'pr1303', summary: 'the first try' },
+    ],
+    gain: 12,
+    gain_from: 'system',
+    gain_max: 24,
+  };
+
+  async function connected(props: { cameraId?: string; saveGain?: (id: string, db: number) => Promise<void> } = {}) {
+    const { factory } = fakeMic();
+    render(<TalkControl talkWs="/t" ready micFactory={factory} socketFactory={(url) => new FakeTalkSocket(url)} {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: '🎙 Use microphone' }));
+    await waitFor(() => expect(FakeTalkSocket.made).toHaveLength(1));
+    return FakeTalkSocket.made[0]!;
+  }
+
+  it('shows the camera default, sends a tried value with the next unmute only, and says when a change applies', async () => {
+    const socket = await connected({ cameraId: 'front' });
+    socket.hub(ADMIN_OFFER);
+    const slider = await screen.findByRole('slider', { name: 'Loudness' });
+    expect(slider).toHaveValue('12');
+    expect(slider).toHaveAttribute('max', '24');
+    expect(screen.getByTestId('talk-gain-note')).toHaveTextContent('Default +12 dB, from the setting for all cameras. A change applies from the next unmute.');
+
+    // Unchanged: the unmute carries no gain, so the hub uses (and logs) the camera's own.
+    fireEvent.click(screen.getByRole('button', { name: '🎙 Unmute mic' }));
+    expect(socket.texts()).toEqual([{ t: 'mic', on: true, variant: 'pts90k' }]);
+    socket.hub({ state: 'arming', variant: 'pts90k', gain: 12, gain_from: 'system' });
+    socket.hub({ state: 'live', camera_answered: true, variant: 'pts90k', gain: 12, gain_from: 'system' });
+    expect(await screen.findByRole('status')).toHaveTextContent('Mic live · pts90k · +12 dB');
+
+    // Moved while live: used from the next unmute, and the page says so.
+    fireEvent.change(slider, { target: { value: '18' } });
+    expect(screen.getByText('+18 dB')).toBeInTheDocument();
+    expect(screen.getByTestId('talk-gain-note')).toHaveTextContent('Takes effect at the next unmute (now +12 dB).');
+    fireEvent.click(screen.getByRole('button', { name: '🎙 Mute mic' }));
+    socket.hub({ state: 'muted', gain: 12, gain_from: 'system' }); // the camera's default is still 12
+    expect(slider).toHaveValue('18'); // the admin's try stays on the slider
+    expect(screen.getByTestId('talk-gain-note')).toHaveTextContent('Tried at the next unmute, not saved.');
+    fireEvent.click(screen.getByRole('button', { name: '🎙 Unmute mic' }));
+    expect(socket.texts()[2]).toEqual({ t: 'mic', on: true, variant: 'pts90k', gain: 18 });
+    socket.hub({ state: 'live', camera_answered: true, variant: 'pts90k', gain: 18, gain_from: 'unmute' });
+    expect(await screen.findByRole('status')).toHaveTextContent('Mic live · pts90k · +18 dB');
+  });
+
+  it('shows no loudness to a viewer, and sends none', async () => {
+    const socket = await connected({ cameraId: 'front' });
+    socket.hub({ state: 'muted' });
+    fireEvent.click(await screen.findByRole('button', { name: '🎙 Unmute mic' }));
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save for this camera' })).not.toBeInTheDocument();
+    expect(socket.texts()).toEqual([{ t: 'mic', on: true }]);
+  });
+
+  it('saves the value for this camera through the config save, re-reading once after a 412', async () => {
+    const config = configBody('A', 7, (d) => {
+      d.system.cameras = [
+        { ...d.system.cameras[0]!, id: 'front', talk_gain_db: null },
+        { ...d.system.cameras[0]!, id: 'door', name: 'Door', talk_gain_db: 3 },
+      ];
+    });
+    let etag = 'A';
+    const hub = new FakeHub()
+      .on('GET /api/v1/config', () => ({ status: 200, body: { ...config, etag }, headers: { ETag: `"${etag}"` } }))
+      .on('PATCH /api/v1/config', (call) => {
+        if (call.headers['If-Match'] === '"A"') {
+          etag = 'B'; // someone else saved first
+          return { status: 412, body: { error: 'etag_mismatch', detail: 'the configuration changed; fetch it again' } };
+        }
+        return { ...config, etag: 'C' };
+      });
+    hub.install();
+    const socket = await connected({ cameraId: 'front' });
+    socket.hub(ADMIN_OFFER);
+    const slider = await screen.findByRole('slider', { name: 'Loudness' });
+    const save = screen.getByRole('button', { name: 'Save for this camera' });
+    fireEvent.change(slider, { target: { value: '15' } });
+    fireEvent.click(save);
+    expect(await screen.findByText('Saved: +15 dB for this camera, from the next unmute.')).toBeInTheDocument();
+    const patches = hub.callsTo('PATCH', '/api/v1/config');
+    expect(patches.map((p) => p.headers['If-Match'])).toEqual(['"A"', '"B"']);
+    const cams = (patches[1]!.body as { system: { cameras: { id: string; talk_gain_db: number | null }[] } }).system.cameras;
+    expect(cams.map((c) => [c.id, c.talk_gain_db])).toEqual([
+      ['front', 15],
+      ['door', 3],
+    ]);
+    expect(screen.getByTestId('talk-gain-note')).toHaveTextContent("Default +15 dB, from this camera's setting.");
+    expect(save).toBeDisabled(); // nothing new to save
+    // The next unmute needs no gain: the camera's own is now 15.
+    fireEvent.click(screen.getByRole('button', { name: '🎙 Unmute mic' }));
+    expect(socket.texts()).toEqual([{ t: 'mic', on: true, variant: 'pts90k' }]);
+  });
+
+  it('shows why a save failed', async () => {
+    const socket = await connected({
+      cameraId: 'front',
+      saveGain: async () => {
+        throw new ApiError(422, 'invalid_config', 'talk_gain_db: too big');
+      },
+    });
+    socket.hub(ADMIN_OFFER);
+    fireEvent.change(await screen.findByRole('slider', { name: 'Loudness' }), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save for this camera' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved. The hub refused the change because some values are not valid.');
+  });
+
+  it('cannot save without knowing the camera', async () => {
+    const socket = await connected();
+    socket.hub(ADMIN_OFFER);
+    expect(await screen.findByRole('button', { name: 'Save for this camera' })).toBeDisabled();
   });
 });
 
