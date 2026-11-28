@@ -561,6 +561,14 @@ class HealthService:
         if pending and cur.lastrowid:
             hub.notifier.enqueue(int(cur.lastrowid))
         hub.bus.publish(messages.HealthMsg(check=check.id, level=r.level, was=was, text=text[:200], ts=int(now)))  # type: ignore[arg-type]
+        # Phones (webpush.py): each person who chose the "health" kind and is not in quiet hours. Tag health:<check>,
+        # so the recovery replaces the problem on the phone. Not tied to `external` (that is the Apprise targets).
+        people = getattr(hub, "webpush", None)
+        if people is not None:
+            try:
+                people.health(check.id, title, text, now)
+            except Exception:
+                log.exception("health: web push for %s failed", check.id)
 
     def _prune(self, now: float) -> None:
         if now - self._pruned_at < PRUNE_EVERY_S:

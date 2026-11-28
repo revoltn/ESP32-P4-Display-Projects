@@ -72,6 +72,15 @@ describe('the notification for a push', () => {
     expect(health.image).toBeUndefined();
   });
 
+  it('a press picture replaces the press notification without ringing again', () => {
+    const press = notificationFor({ kind: 'doorbell', title: 'Doorbell', tag: 'event:p1', snooze: 'camera:door' }, null).options;
+    const update = notificationFor({ kind: 'doorbell', title: 'Doorbell', tag: 'event:p1', snooze: 'camera:door', update: true }, 'data:image/webp;base64,AAAA').options;
+    expect(update.tag).toBe(press.tag);
+    expect([press.renotify, press.silent, !!press.vibrate]).toEqual([true, false, true]);
+    expect([update.renotify, update.silent, update.vibrate]).toEqual([false, true, undefined]);
+    expect(update.image).toBe('data:image/webp;base64,AAAA');
+  });
+
   it('only opens pages of this app', () => {
     for (const bad of ['https://evil.test/', '//evil.test/x', 'javascript:alert(1)', '/\\evil.test', 42, null]) expect(safeUrl(bad)).toBe('/');
     expect(safeUrl('/events/e1')).toBe('/events/e1');

@@ -644,3 +644,78 @@ async def test_nothing_secret_reaches_the_log(make_running, pushsvc, caplog):
     assert "webpush:" in text  # it does log, by device id and host
     for secret in ("token-ABCDEFGHIJKLMNOP", phone.p256dh, b64url(phone.auth), running.hub.secrets.get(SECRET_VAPID).splitlines()[1]):
         assert secret not in text
+
+
+# ---- the health watch and the doorbell picture reach the phones (the merge of the three steps) ----------------------
+
+
+async def set_prefs(running: Running, user: str, **change) -> None:
+    async with running.web_client(role="viewer", user=user) as c:
+        base = (await c.get("/api/v1/me/prefs")).json()
+        for key, value in change.items():
+            base[key] = {**base[key], **value} if isinstance(value, dict) else value
+        assert (await c.put("/api/v1/me/prefs", json=base)).status_code == 200
+
+
+async def test_a_health_alert_reaches_the_phones_of_the_people_who_chose_health(make_running, pushsvc):
+    running = await hub_with_push(make_running, detector=FakeDetector())
+    hub = running.hub
+    kim, sam, lee = pushsvc.device("kim"), pushsvc.device("sam"), pushsvc.device("lee")
+    for device, user in ((kim, "kim"), (sam, "sam"), (lee, "lee")):
+        await subscribe(running, device, user)
+    await set_prefs(running, "kim", kinds={"health": True})
+    await set_prefs(running, "lee", kinds={"health": True}, quiet={"on": True, "start": "00:00", "end": "00:00"})  # all day
+    # sam keeps the default: no health notices
+
+    def detector_notes(device) -> list[dict]:
+        return [d for d in (device.decrypt(r["body"]) for r in pushsvc.to(device)) if d["tag"] == "health:detector"]
+
+    hub.detector = hub.detection.detector = FakeDetector(unavailable="bad_model")
+    assert ("detector", "warn", "ok") in hub.health.evaluate()
+    await hub.notifier.drain(10)
+    (problem,) = detector_notes(kim)
+    assert problem["kind"] == "health" and problem["url"] == "/system" and "update" not in problem
+    assert detector_notes(sam) == [] and detector_notes(lee) == []
+
+    hub.detector = hub.detection.detector = FakeDetector()
+    assert ("detector", "ok", "warn") in hub.health.evaluate()
+    await hub.notifier.drain(10)
+    first, recovered = detector_notes(kim)
+    assert recovered["tag"] == first["tag"] and recovered["body"].startswith("Recovered")  # replaces the problem on the phone
+
+    # Snoozed (all): the health alert is held back, so nothing reaches the phone either.
+    hub.alerts.snooze("all", time.time() + 600, "kim")
+    hub.detector = hub.detection.detector = FakeDetector(unavailable="bad_model")
+    assert ("detector", "warn", "ok") in hub.health.evaluate()
+    await hub.notifier.drain(10)
+    assert len(detector_notes(kim)) == 2
+
+
+async def test_the_picture_update_replaces_the_press_quietly_for_those_who_got_it(make_running, pushsvc):
+    running = await hub_with_push(make_running)
+    hub = running.hub
+    kim, sam = pushsvc.device("kim"), pushsvc.device("sam")
+    await subscribe(running, kim, "kim")
+    await subscribe(running, sam, "sam")
+    await set_prefs(running, "sam", kinds={"doorbell": False})
+    event_id = hub.events.record_push_event(camera_id="door", kind="doorbell", ts=time.time())
+    assert len(hub.webpush.press("door", "Front door", event_id, time.time())) == 1
+    await hub.notifier.drain(10)
+    # The picture arrives (doorbell_shot.py writes the press's thumbnail, then calls press_picture).
+    src = hub.settings.share_dir / "pic.jpg"
+    from PIL import Image
+
+    Image.new("RGB", (640, 360), (40, 90, 160)).save(src, "JPEG")
+    assert hub.media.write_thumb(event_id, src)
+    assert len(hub.webpush.press_picture(event_id)) == 1
+    await hub.notifier.drain(10)
+    press, update = (kim.decrypt(r["body"]) for r in pushsvc.to(kim))
+    assert press["tag"] == update["tag"] == f"event:{event_id}" and update["title"] == press["title"]
+    assert "image" not in press and "update" not in press
+    assert update["update"] is True and update["image"].startswith(f"/api/v1/push/pic/{event_id}?e=")
+    topics = [{k.lower(): v for k, v in r["headers"].items()}["topic"] for r in pushsvc.to(kim)]
+    assert topics[0] == topics[1]
+    assert pushsvc.to(sam) == []
+    # Only people who were told about the press; nobody when nobody was.
+    other = hub.events.record_push_event(camera_id="door", kind="doorbell", ts=time.time())
+    assert hub.webpush.press_picture(other) == []

@@ -307,6 +307,12 @@ class DoorbellShots:
         press_ts = hub.db.scalar("SELECT ts FROM events WHERE id=?", (event_id,)) or time.time()
         too_old = time.time() - float(press_ts) > hub.config.doc.system.alerts.max_age_s
         sent = 0 if too_old else self._follow_up(event_id)
+        people = getattr(hub, "webpush", None)
+        if people is not None and not too_old:
+            try:  # the phones that showed the press get it again with the picture, replacing it (webpush.py)
+                people.press_picture(event_id)
+            except Exception:
+                log.exception("doorbell: web push of the picture for %s failed", event_id)
         tail = " (too late to send it)" if too_old else (f"; sent to {sent} target{'s' if sent != 1 else ''}" if sent else "")
         self._journal(event_id, camera_id, f"{how}{' (after its timeout)' if late else ''}{tail}", source=source, still=press_still)
         return True

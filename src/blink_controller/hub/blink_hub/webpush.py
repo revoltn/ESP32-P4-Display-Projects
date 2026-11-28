@@ -173,6 +173,7 @@ class Note:
     labels: Sequence[str] = field(default_factory=tuple)
     picture: bool = False
     snooze: str | None = None  # the scope "Snooze 1 hour" uses; None = no snooze action
+    update: bool = False  # replaces an earlier notification with the same tag quietly (a press's picture)
 
 
 def clip(text: str, limit: int) -> str:
@@ -187,6 +188,8 @@ def build_payload(note: Note, image: str | None, send_id: int | None = None) -> 
         for key, value in (("event", note.event), ("camera", note.camera), ("image", image), ("snooze", note.snooze), ("id", send_id)):
             if value is not None:
                 doc[key] = value
+        if note.update:
+            doc["update"] = True
         data = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         if len(data) <= PAYLOAD_MAX:
             return data
@@ -196,7 +199,7 @@ def build_payload(note: Note, image: str | None, send_id: int | None = None) -> 
             title = clip(title, max(20, len(title) // 2))
         else:  # an absurd tag or url: drop the extras
             image = None
-            note = Note(note.kind, title, body, note.ts, note.tag[:64], note.url[:200])
+            note = Note(note.kind, title, body, note.ts, note.tag[:64], note.url[:200], update=note.update)
 
 
 def topic_for(tag: str) -> str:
@@ -382,6 +385,28 @@ class WebPush:
         )
         return self.announce(note)
 
+    def press_picture(self, event_id: str) -> list[int]:
+        """A doorbell press's picture is ready (doorbell_shot.py): the people who were told about the press get it again
+        with the same tag, so the phone replaces the press's notification by one with the picture, without ringing again.
+        Only them, once (the press gets one picture), past the per-event de-duplication and the hourly cap."""
+        rows = self.db.all(
+            "SELECT user, camera_id, payload FROM push_sends WHERE event_id=? AND kind='doorbell' AND reason IS NULL ORDER BY id",
+            (event_id,),
+        )
+        if not rows:
+            return []
+        try:
+            first = json.loads(rows[0]["payload"] or "{}")
+        except ValueError:
+            first = {}
+        camera_id = rows[0]["camera_id"]
+        note = Note(
+            kind="doorbell", title=str(first.get("title") or "Doorbell"), body=str(first.get("body") or ""),
+            ts=float(first.get("ts") or time.time()), tag=f"event:{event_id}", url=f"/events/{quote(event_id, safe='')}",
+            event=event_id, camera=camera_id, picture=True, snooze=f"camera:{camera_id}" if camera_id else None, update=True,
+        )
+        return self.announce(note, users=list(dict.fromkeys(r["user"] for r in rows)))
+
     def health(self, code: str, title: str, body: str, ts: float | None = None) -> list[int]:
         """A health alert (the health watch, after the merge): to the people who chose ``health``."""
         note = Note(kind="health", title=title, body=body, ts=time.time() if ts is None else ts, tag=f"health:{code}", url="/system")
@@ -429,12 +454,12 @@ class WebPush:
             ok, why = prefs.wants(prefs.load(self.db, user), kind=note.kind, labels=note.labels, camera=note.camera, ts=note.ts, tz=tz)
             if not ok:
                 continue
-            if note.event and note.kind not in ("test", "notice") and self.db.scalar(
+            if note.event and not note.update and note.kind not in ("test", "notice") and self.db.scalar(
                 "SELECT 1 FROM push_sends WHERE user=? AND event_id=? AND created_at > ?", (user, note.event, now - DEDUPE_S)
             ):
                 continue  # already told about this event (a press, then the alert for it)
             held = None
-            if note.kind not in ("test", "notice") and self.sent_last_hour(user, now) >= cfg.max_per_user_hour:
+            if note.kind not in ("test", "notice") and not note.update and self.sent_last_hour(user, now) >= cfg.max_per_user_hour:
                 held = "flood_cap"
             deliveries = [] if held else [
                 {"target": f"device:{d['id']}", "sub": d["id"], "state": "pending", "attempts": 0, "error": None, "at": None} for d in devices

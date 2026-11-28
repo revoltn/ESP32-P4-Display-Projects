@@ -25,6 +25,7 @@ from conftest import Running, make_settings
 from fake_detector import FakeDetector
 from test_blink_cloud import fake, local_client_class, no_outside_network, sign_in  # noqa: F401
 from test_push import PRESS, UP, until
+from test_webpush import pushsvc, subscribe  # noqa: F401
 
 CHILD = str(Path(__file__).with_name("fake_push_child.py"))
 DOOR = {"id": "doorbell", "name": "Doorbell", "type": "doorbell", "blink_id": "45001_doorbell_700001"}
@@ -324,3 +325,21 @@ async def test_a_picture_follow_up_added_while_the_text_is_sending_is_kept(door_
     await until(lambda: len(sends.calls) == 2, timeout=15)
     await until(lambda: [(d.get("kind"), d["state"]) for d in deliveries(hub, event_id)] == [(None, "sent"), ("picture", "sent")])
     assert sends.calls[0]["title"] == "Doorbell at Doorbell" and sends.calls[1]["title"].endswith(" - picture")
+
+
+async def test_the_phone_gets_the_press_and_then_the_same_notification_with_its_picture(door_hub, fake, pushsvc):  # noqa: F811
+    running, sends = await door_hub()
+    hub = running.hub
+    hub.webpush.http_hosts.add("127.0.0.1")  # the fake push service (test_webpush.py) is plain http on loopback
+    phone = pushsvc.device("kim")
+    await subscribe(running, phone, "kim")
+    event_id = await press(hub, time.time())
+    await until(lambda: picture(hub, event_id).get("state") == "sent", timeout=15)
+    await hub.notifier.drain(10)
+    first, then = (phone.decrypt(r["body"]) for r in pushsvc.to(phone))
+    assert first["kind"] == then["kind"] == "doorbell" and first["tag"] == then["tag"] == f"event:{event_id}"
+    assert "image" not in first and "update" not in first  # the text never waits for the picture
+    assert then["update"] is True and then["image"].startswith(f"/api/v1/push/pic/{event_id}?e=")
+    async with running.web_client(role=None, user=None) as anon:  # the worker fetches it; it is the press's picture
+        got = await anon.get(then["image"])
+        assert got.status_code == 200 and got.headers["content-type"] == "image/webp"

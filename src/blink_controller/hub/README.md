@@ -543,8 +543,9 @@ notifications". Built 2026-11-28, tested against a fake push service on 127.0.0.
 
 **How it works.** A person presses "Turn on notifications on this device" in the web app; the browser makes a
 push subscription with the hub's public key and the app gives it to the hub (`POST /api/v1/push/subs`). When an
-alert rule fires (in-app or external), a doorbell press arrives through Blink push, or (after the merge) the
-health watch raises something, `webpush.py` asks each subscribed person's preferences (`prefs.py`: kinds,
+alert rule fires (in-app or external), a doorbell press arrives through Blink push, or the health watch
+announces a change (`health.py` calls `webpush.health`, tag `health:<check>`, so the recovery replaces the problem;
+not while snoozed or with `system.health.enabled` off; only to people who chose the `health` kind), `webpush.py` asks each subscribed person's preferences (`prefs.py`: kinds,
 cameras, quiet hours, muted devices) and sends one encrypted message per device. It is the notifier's second
 delivery kind, beside the Apprise targets (`notify.Notifier.people`): addressed to people, not to a secret.
 
@@ -557,7 +558,10 @@ delivery kind, beside the Apprise targets (`notify.Notifier.people`): addressed 
 - Flood guard: `system.webpush.max_per_user_hour` (default 30) per person; above it the rest are held
   (`reason = flood_cap`) and one notice says so.
 - A person told about an event is not told again for 10 minutes (a press and the alert for the same press). A
-  press is not sent while its camera, or everything, is snoozed.
+  press is not sent while its camera, or everything, is snoozed. The exception: when a press's picture is ready
+  (`doorbell_shot.py`), `webpush.press_picture` sends the people who were told about the press the same
+  notification again with the same tag, the picture link and `update: true`; the worker replaces the press's
+  notification with it without ringing or vibrating again (past the de-duplication and the hourly cap, once).
 - Subscriptions must be https on a known browser push service (Google, Mozilla, Microsoft, Apple), so a
   signed-in user cannot make the hub post somewhere else. `BLINK_HUB_WEBPUSH_TEST_HOSTS` lets the web app's
   end-to-end tests use a plain-http fake on 127.0.0.1; leave it empty in a real deployment.

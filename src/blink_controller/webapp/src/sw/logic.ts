@@ -21,6 +21,8 @@ export interface PushPayload {
   image?: string;
   snooze?: string;
   id?: number;
+  /** The same notification again, now with its picture (a doorbell press): replace it without ringing again. */
+  update?: boolean;
 }
 
 export interface NotificationAction {
@@ -71,6 +73,7 @@ export function parsePayload(text: string | null): PushPayload {
 export function notificationFor(p: PushPayload, picture: string | null): { title: string; options: ShowOptions } {
   const kind = typeof p.kind === 'string' ? p.kind : 'alert';
   const doorbell = kind === 'doorbell';
+  const update = p.update === true;
   const actions: NotificationAction[] = [{ action: 'open', title: 'Open' }];
   if (p.snooze) actions.push({ action: 'snooze', title: 'Snooze 1 hour' });
   const options: ShowOptions = {
@@ -78,15 +81,15 @@ export function notificationFor(p: PushPayload, picture: string | null): { title
     tag: p.tag ?? `blink-${kind}`,
     icon: '/icons/icon-192.png',
     badge: '/icons/badge-96.png',
-    renotify: true, // a repeat with the same tag replaces the old one and still alerts
+    renotify: !update, // a repeat with the same tag replaces the old one and still alerts; an update only replaces it
     requireInteraction: false,
-    silent: kind === 'health' || kind === 'notice',
+    silent: kind === 'health' || kind === 'notice' || update,
     actions,
     data: { url: safeUrl(p.url), kind, event: p.event, camera: p.camera, snooze: p.snooze },
   };
   if (picture) options.image = picture;
   if (typeof p.ts === 'number') options.timestamp = p.ts * 1000;
-  if (doorbell) options.vibrate = [200, 100, 200, 100, 400];
+  if (doorbell && !update) options.vibrate = [200, 100, 200, 100, 400];
   return { title: p.title || 'Blink hub', options };
 }
 
