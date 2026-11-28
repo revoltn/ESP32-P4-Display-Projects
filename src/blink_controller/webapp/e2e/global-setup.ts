@@ -74,6 +74,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       BLINK_HUB_WEB_DIST: dist,
       BLINK_HUB_BREAK_GLASS_TOKEN: '',
       BLINK_HUB_BLINK_ENABLED: 'false', // these tests are about a hub without Blink; hub/tests cover the client
+      BLINK_HUB_WEBPUSH_TEST_HOSTS: '127.0.0.1', // e2e/pwa.spec.ts: a fake push service on loopback, never a real one
     },
     stdio: ['ignore', log, log],
     detached: process.platform !== 'win32',

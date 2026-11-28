@@ -29,6 +29,8 @@ export const NEEDS = {
   delete: 'admin',
   settings: 'admin',
   activity: 'admin',
+  /** Notifications: everyone's devices (GET /push/subs answers an admin with all of them). */
+  pushDevicesAll: 'admin',
 } as const satisfies Record<string, RoleName>;
 
 export type Ability = keyof typeof NEEDS;

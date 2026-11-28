@@ -9,6 +9,7 @@ import { pillText, shortAge, type Highlight } from '../lib/alerts';
 import { ago, formatTs } from '../lib/time';
 import { useAlerts, useHighlight } from '../state/alerts';
 import { useLive } from '../state/live';
+import { useOffline } from '../state/offline';
 import { useSession } from '../state/session';
 import { useDebounced, useResource } from '../state/useResource';
 
@@ -94,7 +95,9 @@ function CameraTile({ cam, timeZone }: { cam: Camera; timeZone: string }) {
   const { clearHighlight, live } = useAlerts();
   // Live view opens over the page (components/LiveHost.tsx), one at a time, so a doorbell press can tell one is open.
   const watching = live.request?.camera === cam.id;
-  const watch = () => live.open(cam.id);
+  const { offline } = useOffline();
+  const watch = () =>
+    offline ? setNote({ tone: 'warn', text: 'Live view comes from the hub, which cannot be reached now.' }) : live.open(cam.id);
 
   const refresh = async () => {
     setBusy(true);

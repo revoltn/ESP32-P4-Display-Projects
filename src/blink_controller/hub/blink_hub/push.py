@@ -477,6 +477,13 @@ class PushService:
             data={"push": {"category": msg.get("category"), "event_type": msg.get("event_type"), "delay_s": round(age, 1)}},
         )
         self.bus.publish(messages.DoorbellMsg(camera=camera_id, ts=int(sent), event=event_id))
+        people = getattr(getattr(self.alerts, "notifier", None), "people", None)
+        if people is not None:  # Web Push to the phones (webpush.py); the alert for the same press is not sent twice
+            try:
+                cam = self.config.doc.camera(camera_id)
+                people.press(camera_id, cam.name if cam else camera_id, event_id, sent)
+            except Exception:
+                log.exception("push: web push for a press failed")
         self._note("doorbell_press", camera_id, age, "announced")
         log.info("push: doorbell press at %s, %.1f s after Blink stamped it (event %s)", camera_id, age, event_id)
         if "press" not in self._first:

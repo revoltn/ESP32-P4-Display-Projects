@@ -83,7 +83,19 @@ EXPECTED_ROLES = {
     "WS /api/v1/live/{sid}/ts": "viewer",
     "WS /api/v1/live/{sid}/talk": "family",
     "WS /api/v1/ws": "viewer",
+    # Phone notifications (api_push.py): any role; a device or a preference is the caller's own (admin: any device).
+    "GET /api/v1/push/key": "viewer",
+    "POST /api/v1/push/subs": "viewer",
+    "GET /api/v1/push/subs": "viewer",
+    "PATCH /api/v1/push/subs/{sub_id}": "viewer",
+    "DELETE /api/v1/push/subs/{sub_id}": "viewer",
+    "POST /api/v1/push/test": "viewer",
+    "GET /api/v1/push/log": "viewer",
+    "GET /api/v1/me/prefs": "viewer",
+    "PUT /api/v1/me/prefs": "viewer",
 }
+# Routes with no role at all, on purpose: the health probe, and a notification's picture (a signed link is its gate).
+EXPECTED_OPEN = {"/healthz", "/api/v1/push/pic/{event_id}"}
 ROLE_CODES = {"viewer_required", "family_required", "admin_required", "export_not_allowed"}
 
 
@@ -114,6 +126,10 @@ def test_every_route_declares_exactly_the_expected_minimum_role(tmp_path):
     app = create_web_app(Hub(make_settings(tmp_path)))
     table = check_routes(app, OPEN_PATHS)  # raises when a route has none
     assert table == EXPECTED_ROLES
+    assert set(OPEN_PATHS) == EXPECTED_OPEN
+    for route in guarded_routes(app):
+        if route.path in OPEN_PATHS:
+            assert requirements(route) == [] and getattr(route, "methods", None) == {"GET"}, route.path
     for route in guarded_routes(app):
         if route.path not in OPEN_PATHS:
             assert len(requirements(route)) == 1, route.path
@@ -194,6 +210,34 @@ async def test_a_viewer_gets_no_paths_addresses_or_display_journal(web):
                 assert system["storage"]["share"]["path"] and system["share"]["network_path"] == "\\\\nas\\share\\Blink"
                 assert in_system["ip"] == "192.0.2.10" and listed["ip"] == "192.0.2.10"
                 assert log.status_code == 200 and log.json()["device"] == "hall"
+
+
+async def test_the_picture_link_is_the_only_way_in_without_an_identity(web):
+    event_id = web.hub.events.record_system("test", "x")
+    before = web.hub.db.scalar("SELECT COUNT(*) FROM audit")
+    async with web.web_client(role=None, user=None) as anon:
+        # A GET of exactly /push/pic/<event> reaches the route, whose signature check answers.
+        reached = await anon.get(f"/api/v1/push/pic/{event_id}", params={"e": "1", "s": "x"})
+        assert reached.json()["error"] in ("bad_link", "link_expired")
+        # Anything else needs an identity: another method, a deeper path, a neighbour route.
+        assert (await anon.post(f"/api/v1/push/pic/{event_id}", params={"e": "1", "s": "x"})).status_code == 401
+        assert (await anon.get(f"/api/v1/push/pic/{event_id}/more", params={"e": "1", "s": "x"})).status_code == 401
+        assert (await anon.get("/api/v1/push/pic/", params={"e": "1", "s": "x"})).status_code == 401
+        assert (await anon.get("/api/v1/push/subs")).status_code == 401
+    assert web.hub.db.scalar("SELECT COUNT(*) FROM audit") == before  # no identity, nothing changed: no audit row
+
+
+@pytest.mark.parametrize("headers", [
+    {"Origin": "http://hub.test", "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors"},  # the worker's snooze, no Referer
+    {"Origin": "http://hub.test", "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors", "Referer": "http://hub.test/sw.js"},
+    {"Origin": "http://hub.test", "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors", "Referer": "http://hub.test/events"},  # outbox replay
+])
+async def test_the_service_worker_and_the_outbox_pass_the_origin_rule(web, headers):
+    async with web.web_client(role="family", user="fay") as c:
+        got = await c.post("/api/v1/alerts/snooze", json={"scope": "all", "minutes": 60}, headers=headers)
+        assert got.status_code == 200, got.text
+        event_id = web.hub.events.record_system("test", "x")
+        assert (await c.patch(f"/api/v1/events/{event_id}", json={"reviewed": True}, headers=headers)).status_code == 200
 
 
 # ---- configuration: family names, users and people ----------------------------------------------------
@@ -350,6 +394,8 @@ async def test_headers_on_every_kind_of_answer(tmp_path):
     (dist / "index.html").write_text("<!doctype html><title>t</title>", encoding="utf-8")
     (dist / "assets" / "app-abc123.js").write_text("console.log(1)", encoding="utf-8")
     (dist / "favicon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
+    (dist / "sw.js").write_text("self.addEventListener('push', () => {});", encoding="utf-8")
+    (dist / "manifest.webmanifest").write_text('{"name": "t"}', encoding="utf-8")
     hub = Hub(make_settings(tmp_path, web_dist=str(dist)))
     await hub.start()
     try:
@@ -362,6 +408,15 @@ async def test_headers_on_every_kind_of_answer(tmp_path):
             assert_secure(await c.get("/timeline"), "no-cache")  # a page route, served index.html
             assert_secure(await c.get("/assets/app-abc123.js"), "private, max-age=31536000, immutable")
             assert_secure(await c.get("/favicon.svg"), "no-cache")
+            # The installable app's worker and manifest: the policy too, and never cached (the browser checks the
+            # worker for an update on every navigation), whatever the cache rule for hashed assets says.
+            worker = await c.get("/sw.js")
+            assert_secure(worker, "no-cache")
+            assert worker.headers["content-type"].startswith("text/javascript") and worker.headers["service-worker-allowed"] == "/"
+            manifest = await c.get("/manifest.webmanifest")
+            assert_secure(manifest, "no-cache")
+            assert manifest.headers["content-type"].startswith("application/manifest+json")
+            assert "worker-src 'self'" in worker.headers["content-security-policy"] and "manifest-src 'self'" in CSP
             assert_secure(await c.get(f"/api/v1/events/{event_id}/thumb"), "no-store")  # media route, 404 here
             assert_secure(await c.get("/api/v1/stills/nothing"), "no-store")
             assert_secure(await c.get("/api/v1/config"), "no-store")  # a refusal

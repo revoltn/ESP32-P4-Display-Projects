@@ -102,6 +102,28 @@ third-party service such as Telegram, which each person must install and join.
   3. How long the proxy's session lasts on a phone, since a tap on a notification lands on the
      sign-in page when it has expired.
 
+### 1.3 Built 2026-11-28 (tested against fakes only; not yet on a phone, not deployed)
+
+- **Install:** manifest, icons from the brand mark, an "Install app" button where Chrome offers it and the
+  steps where it does not. Hub serves the manifest and `/sw.js` with the right types and no caching.
+- **Offline, as in the table in 1.1:** the app opens from the phone; Home, Timeline (last range), recent events
+  and opened events show the last data with "Offline ... as of 18:42" and their pictures (up to about 30 MB);
+  clips and live view say they need the hub; mark reviewed, mark all and snooze wait as "Waiting to send (n)"
+  and go in order when the hub is back. A sign-in that ran out says "Sign in again", never "offline"; kept data
+  is cleared then and when someone else signs in. "Clip kept on this phone" is not built.
+- **Notifications per person:** a Notifications page (bell menu, or Alerts in the bottom bar) to turn them on
+  for this phone, send a test, rename, mute or remove devices, and choose doorbell, person, vehicle, animal, any
+  movement, health, cameras and quiet hours (the doorbell may ring through). Admins see everyone's devices.
+  Actions on a notification: Open, Snooze 1 hour (that camera). The last 50 received are listed on the phone.
+- **Hub:** Web Push sent by the hub itself (one key pair, kept in the secrets file; no Google account),
+  urgency and lifetime per kind, retries, a per-person hourly cap, 404/410 removes the device.
+- **Picture (question 2 above):** each message carries a signed link to that event's thumbnail, valid 10
+  minutes; it loads with the phone's session, and without one only if the proxy lets `/api/v1/push/pic/`
+  through. Can be switched off (`system.webpush.pictures`). A doorbell press has no picture yet (step 1's
+  snapshot will add it).
+- **Phone layout:** a bottom bar (Cameras, Timeline, Events, Alerts, More) on phones; larger touch targets.
+- Questions 1 to 3 above still need Kent's phone behind the real proxy; see the final report's live checks.
+
 ## 2. Sign-in and security
 
 **Kent:** separate logins in the sign-in proxy; maybe a very secure front page for user name and

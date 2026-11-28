@@ -1654,6 +1654,246 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/push/key:
+    get:
+      tags:
+      - push
+      summary: The hub's Web Push public key, for PushManager.subscribe()
+      operationId: push_key_api_v1_push_key_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushKey'
+  /api/v1/push/subs:
+    post:
+      tags:
+      - push
+      summary: Switch notifications on for this device, or refresh it (upsert by endpoint, for the signed-in user)
+      operationId: push_subscribe_api_v1_push_subs_post
+      parameters:
+      - name: user-agent
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: User-Agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushDevice'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      tags:
+      - push
+      summary: 'Your devices with notifications on (admins: everyone''s)'
+      operationId: push_devices_api_v1_push_subs_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushDevices'
+  /api/v1/push/subs/{sub_id}:
+    patch:
+      tags:
+      - push
+      summary: Rename or mute one of your devices
+      operationId: push_device_patch_api_v1_push_subs__sub_id__patch
+      parameters:
+      - name: sub_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Sub Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicePatch'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushDevice'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - push
+      summary: 'Switch notifications off for a device (yours; admins: any)'
+      operationId: push_device_delete_api_v1_push_subs__sub_id__delete
+      parameters:
+      - name: sub_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Sub Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/push/test:
+    post:
+      tags:
+      - push
+      summary: Send a test notification to all your devices now
+      operationId: push_test_api_v1_push_test_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushTestResult'
+  /api/v1/push/log:
+    get:
+      tags:
+      - push
+      summary: 'The latest notifications sent to you (admins: to anyone)'
+      operationId: push_log_api_v1_push_log_get
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushLog'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/me/prefs:
+    get:
+      tags:
+      - push
+      summary: Your notification preferences (defaults until you change them)
+      operationId: prefs_get_api_v1_me_prefs_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prefs'
+    put:
+      tags:
+      - push
+      summary: Replace your notification preferences
+      operationId: prefs_put_api_v1_me_prefs_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Prefs'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prefs'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/push/pic/{event_id}:
+    get:
+      tags:
+      - push
+      summary: 'A notification''s picture by signed link: one event''s 320 px thumbnail, for 10 minutes. No sign-in
+        needed'
+      operationId: push_picture_api_v1_push_pic__event_id__get
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Event Id
+      - name: e
+        in: query
+        required: true
+        schema:
+          type: string
+          maxLength: 16
+          description: Expiry, epoch seconds.
+          title: E
+        description: Expiry, epoch seconds.
+      - name: s
+        in: query
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+          description: Signature.
+          title: S
+        description: Signature.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+            image/webp: {}
+        '403':
+          description: Bad link
+        '410':
+          description: Link expired
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     AuditPage:
@@ -1767,6 +2007,24 @@ components:
       required:
       - op
       title: DeviceCmd
+    DevicePatch:
+      properties:
+        label:
+          anyOf:
+          - type: string
+            maxLength: 60
+            minLength: 1
+          - type: 'null'
+          title: Label
+        muted:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Muted
+          description: A muted device gets nothing but tests.
+      additionalProperties: false
+      type: object
+      title: DevicePatch
     EventPatch:
       properties:
         pinned:
@@ -2039,6 +2297,41 @@ components:
       - now
       - checks
       title: HealthResponse
+    KindPrefs:
+      properties:
+        doorbell:
+          type: boolean
+          title: Doorbell
+          description: A press of the doorbell.
+          default: true
+        person:
+          type: boolean
+          title: Person
+          description: An alert in which a person was seen.
+          default: true
+        vehicle:
+          type: boolean
+          title: Vehicle
+          description: An alert in which a vehicle was seen.
+          default: false
+        animal:
+          type: boolean
+          title: Animal
+          description: An alert in which an animal was seen.
+          default: false
+        motion:
+          type: boolean
+          title: Motion
+          description: Any movement alert, whatever was seen.
+          default: false
+        health:
+          type: boolean
+          title: Health
+          description: 'The hub''s health watch: a display offline, the drive removed, ...'
+          default: false
+      additionalProperties: false
+      type: object
+      title: KindPrefs
     LiveOpen:
       properties:
         camera:
@@ -2175,6 +2468,271 @@ components:
       required:
       - pin
       title: PinBody
+    Prefs:
+      properties:
+        'on':
+          type: boolean
+          title: 'On'
+          description: 'Master switch: no notifications at all when off.'
+          default: true
+        kinds:
+          $ref: '#/components/schemas/KindPrefs'
+          default:
+            doorbell: true
+            person: true
+            vehicle: false
+            animal: false
+            motion: false
+            health: false
+        cameras:
+          anyOf:
+          - type: string
+            const: all
+          - items:
+              type: string
+            type: array
+          title: Cameras
+          description: '''all'', or the camera ids to be told about.'
+          default: all
+        quiet:
+          $ref: '#/components/schemas/QuietHours'
+          default:
+            'on': false
+            start: '22:00'
+            end: 07:00
+            doorbell: true
+      additionalProperties: false
+      type: object
+      title: Prefs
+      description: One person's notification settings. The defaults are what a person gets before changing anything.
+    PushDevice:
+      properties:
+        id:
+          type: integer
+          title: Id
+        user:
+          type: string
+          title: User
+        label:
+          type: string
+          title: Label
+        browser:
+          type: string
+          title: Browser
+          description: Browser and system, from the User-Agent when it subscribed.
+        service:
+          type: string
+          title: Service
+          description: Host name of the push service (never the full endpoint).
+        created:
+          type: number
+          title: Created
+        seen:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Seen
+          description: When the app on this device last checked in.
+        last_ok:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Last Ok
+          description: When a notification last reached the push service for it.
+        fails:
+          type: integer
+          title: Fails
+          description: Failed sends in a row.
+        muted:
+          type: boolean
+          title: Muted
+        mine:
+          type: boolean
+          title: Mine
+      type: object
+      required:
+      - id
+      - user
+      - label
+      - browser
+      - service
+      - created
+      - seen
+      - last_ok
+      - fails
+      - muted
+      - mine
+      title: PushDevice
+    PushDevices:
+      properties:
+        devices:
+          items:
+            $ref: '#/components/schemas/PushDevice'
+          type: array
+          title: Devices
+          description: Your devices; an admin gets everyone's.
+        people:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/PushPerson'
+            type: array
+          - type: 'null'
+          title: People
+          description: 'Admins: devices per person. Null for everyone else.'
+      type: object
+      required:
+      - devices
+      - people
+      title: PushDevices
+    PushKey:
+      properties:
+        key:
+          type: string
+          title: Key
+          description: The hub's VAPID public key (applicationServerKey), base64url. Made on first use.
+        enabled:
+          type: boolean
+          title: Enabled
+          description: 'system.webpush.enabled: when false nothing is sent (a test still is).'
+        pictures:
+          type: boolean
+          title: Pictures
+          description: 'system.webpush.pictures: notifications may carry the event''s thumbnail.'
+      type: object
+      required:
+      - key
+      - enabled
+      - pictures
+      title: PushKey
+    PushLog:
+      properties:
+        sends:
+          items:
+            $ref: '#/components/schemas/PushSendRecord'
+          type: array
+          title: Sends
+      type: object
+      required:
+      - sends
+      title: PushLog
+    PushPerson:
+      properties:
+        user:
+          type: string
+          title: User
+        devices:
+          type: integer
+          title: Devices
+      type: object
+      required:
+      - user
+      - devices
+      title: PushPerson
+    PushSendRecord:
+      properties:
+        id:
+          type: integer
+          title: Id
+        user:
+          type: string
+          title: User
+        kind:
+          type: string
+          title: Kind
+        event:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Event
+        camera:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Camera
+        created:
+          type: number
+          title: Created
+        title:
+          type: string
+          title: Title
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+          description: Why it was held back (flood_cap), else null.
+        deliveries:
+          items:
+            additionalProperties:
+              anyOf:
+              - type: string
+              - type: integer
+              - type: 'null'
+            type: object
+          type: array
+          title: Deliveries
+      type: object
+      required:
+      - id
+      - user
+      - kind
+      - event
+      - camera
+      - created
+      - title
+      - reason
+      - deliveries
+      title: PushSendRecord
+    PushTestResult:
+      properties:
+        devices:
+          type: integer
+          title: Devices
+          description: Your devices the test went to.
+        sent:
+          type: integer
+          title: Sent
+          description: Accepted by the push service (the phone shows it when it is next online).
+        failed:
+          type: integer
+          title: Failed
+        gone:
+          type: integer
+          title: Gone
+          description: Devices the push service said no longer exist; they were removed.
+      type: object
+      required:
+      - devices
+      - sent
+      - failed
+      - gone
+      title: PushTestResult
+    QuietHours:
+      properties:
+        'on':
+          type: boolean
+          title: 'On'
+          default: false
+        start:
+          type: string
+          pattern: ^([01]\d|2[0-3]):[0-5]\d$
+          title: Start
+          description: HH:MM in the hub's time zone.
+          default: '22:00'
+        end:
+          type: string
+          pattern: ^([01]\d|2[0-3]):[0-5]\d$
+          title: End
+          description: HH:MM; earlier than start = past midnight; equal = all day.
+          default: 07:00
+        doorbell:
+          type: boolean
+          title: Doorbell
+          description: A doorbell press still comes through in quiet hours.
+          default: true
+      additionalProperties: false
+      type: object
+      title: QuietHours
     SecretValue:
       properties:
         value:
@@ -2213,6 +2771,57 @@ components:
       required:
       - scope
       title: SnoozeBody
+    SubKeys:
+      properties:
+        p256dh:
+          type: string
+          maxLength: 100
+          minLength: 80
+          title: P256Dh
+          description: The browser's P-256 public key, base64url.
+        auth:
+          type: string
+          maxLength: 32
+          minLength: 16
+          title: Auth
+          description: The browser's 16-byte auth secret, base64url.
+      additionalProperties: false
+      type: object
+      required:
+      - p256dh
+      - auth
+      title: SubKeys
+    SubscriptionBody:
+      properties:
+        endpoint:
+          type: string
+          maxLength: 1024
+          minLength: 12
+          title: Endpoint
+          description: The push service address; https, a known browser push service.
+        keys:
+          $ref: '#/components/schemas/SubKeys'
+        label:
+          anyOf:
+          - type: string
+            maxLength: 60
+            minLength: 1
+          - type: 'null'
+          title: Label
+          description: A name for this device; default from the browser.
+        replaces:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Replaces
+          description: The endpoint this one replaces (pushsubscriptionchange).
+      type: object
+      required:
+      - endpoint
+      - keys
+      title: SubscriptionBody
+      description: What PushManager.subscribe() gave the browser (its toJSON()), plus a name for the device.
     TimelineEvent:
       properties:
         id:

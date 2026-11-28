@@ -6,7 +6,9 @@ import { useLiveStatus } from '../state/live';
 import { useAlerts } from '../state/alerts';
 import { useSession } from '../state/session';
 import { HealthShield } from './HealthShield';
+import { BottomNav } from './BottomNav';
 import { LiveHost } from './LiveHost';
+import { OfflineBanner } from './OfflineBanner';
 import { AlertMenu, SignedOutNotice, SoundGate, Toasts } from './Toasts';
 
 interface NavItem {
@@ -94,6 +96,8 @@ export function Layout() {
             </span>
           </span>
         </div>
+        {/* Inside the sticky header, so "offline" and "waiting to send" stay in view while scrolling. */}
+        <OfflineBanner timeZone={me.timezone} />
       </header>
       <main className="main">
         <SignedOutNotice />
@@ -104,6 +108,7 @@ export function Layout() {
       <footer className="footer muted">
         Times are {me.timezone} · hub {me.hub_version}
       </footer>
+      <BottomNav unread={unread} isAdmin={isAdmin} />
     </div>
   );
 }

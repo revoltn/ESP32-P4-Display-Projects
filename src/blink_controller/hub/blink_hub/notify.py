@@ -99,6 +99,10 @@ class Notifier:
         self._lock = asyncio.Lock()  # one send at a time, test sends and notices included
         # A delivery with kind "picture" is a doorbell press's picture follow-up (doorbell_shot.py), composed by this.
         self.compose_picture: Callable[[Any], Awaitable[tuple[str, str, Path | None] | None]] | None = None
+        # The built-in kind beside Apprise, addressed to people instead of a secret: Web Push to the devices each
+        # person switched on (webpush.WebPush, set by the hub). Its sends keep their own records (push_sends) with
+        # the same delivery words and retry delays as above, and run on this sender's clock (recover, run_forever).
+        self.people: Any = None
 
     # ---- one send -------------------------------------------------------------------------------
 
@@ -132,6 +136,8 @@ class Notifier:
     async def drain(self, timeout: float | None = None) -> None:
         """Wait until every queued delivery has been tried (tests)."""
         await asyncio.wait_for(self._idle.wait(), timeout)
+        if self.people is not None:
+            await self.people.drain(timeout)
 
     def recover(self, now: float | None = None) -> int:
         """At start: give up open deliveries of old alerts, make the rest due at once. Returns the number made due."""
@@ -147,10 +153,13 @@ class Notifier:
             else:
                 self.db.execute("UPDATE alerts SET next_retry_at=? WHERE id=?", (now, row["id"]))
                 due += 1
+        if self.people is not None:
+            due += self.people.recover(now)
         return due
 
     async def run_forever(self) -> None:
         worker = asyncio.create_task(self._worker(), name="notify-sender")
+        people = asyncio.create_task(self.people.run_forever(), name="notify-people") if self.people is not None else None
         try:
             while True:
                 for row in self.db.all("SELECT id FROM alerts WHERE next_retry_at IS NOT NULL AND next_retry_at <= ?", (time.time(),)):
@@ -158,7 +167,9 @@ class Notifier:
                 await asyncio.sleep(self.poll_s)
         finally:
             worker.cancel()
-            await asyncio.gather(worker, return_exceptions=True)
+            if people is not None:
+                people.cancel()
+            await asyncio.gather(worker, *([people] if people is not None else []), return_exceptions=True)
 
     async def _worker(self) -> None:
         while True:

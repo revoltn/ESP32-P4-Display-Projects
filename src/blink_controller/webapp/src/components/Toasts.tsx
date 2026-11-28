@@ -7,6 +7,7 @@ import { ago, formatTs } from '../lib/time';
 import { useCameras } from '../state/cameras';
 import { useAlerts } from '../state/alerts';
 import { useSession } from '../state/session';
+import { AppMenuItems } from './AppMenuItems';
 import { BellIcon } from './BellIcon';
 import { ShieldIcon } from './HealthShield';
 import { Notice } from './ui';
@@ -128,7 +129,7 @@ export function SoundGate() {
   return (
     <button
       type="button"
-      className="btn btn-small"
+      className="btn btn-small sound-gate"
       onClick={() => void sound.enable()}
       title="Browsers keep a page silent until you use it once. Click to let alerts make a sound."
       data-testid="enable-sound"
@@ -184,6 +185,7 @@ export function AlertMenu() {
           its battery.
         </p>
         {can('snooze') && <SnoozeAll />}
+        <AppMenuItems />
         {isAdmin && (
           <p>
             <NavLink to="/settings/alerts">Alert rules and targets</NavLink>

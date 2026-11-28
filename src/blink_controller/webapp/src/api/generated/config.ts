@@ -1245,11 +1245,85 @@ export interface components {
              */
             push_events: boolean;
             /**
+             * @default {
+             *       "enabled": true,
+             *       "contact": "https://blink-hub.invalid",
+             *       "ttl_s": {
+             *         "alert": 600,
+             *         "doorbell": 60,
+             *         "health": 3600
+             *       },
+             *       "pictures": true,
+             *       "max_per_user_hour": 30
+             *     }
+             */
+            webpush: components["schemas"]["WebPushCfg"];
+            /**
              * People
              * @description People who sign in through the proxy, with a display name and a role. Optional: webapp.users still works.
              * @default []
              */
             people: components["schemas"]["PersonCfg"][];
+        };
+        /**
+         * WebPushCfg
+         * @description Notifications to the family's phones by Web Push (kents_plan_v02 section 1). The keys are made on first use and kept
+         *     in the private secrets file; only the encrypted message leaves the house, through the browser maker's push service.
+         */
+        WebPushCfg: {
+            /**
+             * Enabled
+             * @description Send Web Push notifications to the devices people switched on.
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Contact
+             * @description Who runs this hub, for the push services (the VAPID 'sub' claim): a mailto: address or an https:// site with no path. Set it to your own; the default is a placeholder.
+             * @default https://blink-hub.invalid
+             */
+            contact: string;
+            /**
+             * @default {
+             *       "doorbell": 60,
+             *       "alert": 600,
+             *       "health": 3600
+             *     }
+             */
+            ttl_s: components["schemas"]["WebPushTtlCfg"];
+            /**
+             * Pictures
+             * @description Put the event's thumbnail in the notification through a signed link that works for 10 minutes and for that one picture only.
+             * @default true
+             */
+            pictures: boolean;
+            /**
+             * Max Per User Hour
+             * @description Flood guard: at most this many notifications per person per hour.
+             * @default 30
+             */
+            max_per_user_hour: number;
+        };
+        /** WebPushTtlCfg */
+        WebPushTtlCfg: {
+            /**
+             * Doorbell
+             * @description Seconds a doorbell press waits for a phone that is off (urgency high).
+             * @default 60
+             */
+            doorbell: number;
+            /**
+             * Alert
+             * @description Seconds a movement alert waits (urgency normal).
+             * @default 600
+             */
+            alert: number;
+            /**
+             * Health
+             * @description Seconds a health alert waits (urgency low).
+             * @default 3600
+             */
+            health: number;
         };
         /** WebappCfg */
         WebappCfg: {
@@ -1472,6 +1546,17 @@ export interface components {
              *         }
              *       },
              *       "push_events": false,
+             *       "webpush": {
+             *         "contact": "https://blink-hub.invalid",
+             *         "enabled": true,
+             *         "max_per_user_hour": 30,
+             *         "pictures": true,
+             *         "ttl_s": {
+             *           "alert": 600,
+             *           "doorbell": 60,
+             *           "health": 3600
+             *         }
+             *       },
              *       "people": []
              *     }
              */

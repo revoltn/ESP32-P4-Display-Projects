@@ -116,6 +116,12 @@ export async function errorFromResponse(res: Response): Promise<ApiError> {
   return new ApiError(res.status, code, detail, body, res.headers);
 }
 
+/** The sign-in proxy answered instead of the hub: a redirect to its sign-in page, or that page itself (HTML, not JSON). */
+export function looksLikeSignIn(res: Response): boolean {
+  if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400 && res.status !== 304)) return true;
+  return res.ok && (res.headers.get('content-type') ?? '').toLowerCase().startsWith('text/html');
+}
+
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 let fetchImpl: FetchLike = (input, init) => fetch(input, init);
@@ -132,7 +138,9 @@ export async function request<M extends Method, P extends PathsWith<M>>(
 ): Promise<ApiResult<JsonResponse<P, M>>> {
   const url = buildUrl(path, options.path as Record<string, unknown> | undefined, options.query as Record<string, unknown> | undefined);
   const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
-  const init: RequestInit = { method: method.toUpperCase(), headers, credentials: 'same-origin', signal: options.signal };
+  // redirect: manual - the hub's API never redirects; a redirect comes from the sign-in proxy and means "sign in again"
+  // (followed, it would end in a cross-site page that fails like a dead network and look "offline").
+  const init: RequestInit = { method: method.toUpperCase(), headers, credentials: 'same-origin', redirect: 'manual', signal: options.signal };
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(options.body);
@@ -144,6 +152,7 @@ export async function request<M extends Method, P extends PathsWith<M>>(
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw new ApiError(0, 'network', 'The hub cannot be reached.');
   }
+  if (looksLikeSignIn(res)) throw new ApiError(401, 'signin_required', 'Your sign-in has run out. Sign in again.', null, res.headers);
   if (!res.ok) throw await errorFromResponse(res);
   let data: unknown = undefined;
   if (res.status !== 204) {

@@ -1,5 +1,9 @@
 import react from '@vitejs/plugin-react';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import type { ClientRequest } from 'node:http';
+import { join, relative, resolve, sep } from 'node:path';
+import { build, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 // Development only: the dev server stands in for Pangolin. It forwards /api (HTTP and the
@@ -34,8 +38,55 @@ const apiProxy = {
   },
 };
 
+// The service worker (src/sw/sw.ts) is built after the app, as one classic script at dist/sw.js (the site root, so
+// it controls every page), with the list of built files to keep and a version made from their contents stamped in.
+// A change to any built file is a new version, which the open app offers as "a new version is ready".
+function serviceWorker(): Plugin {
+  let outDir = '';
+  let root = '';
+  return {
+    name: 'blink-sw',
+    apply: 'build',
+    configResolved(config) {
+      root = config.root;
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    async closeBundle() {
+      const files: string[] = [];
+      const walk = (dir: string) => {
+        for (const name of readdirSync(dir)) {
+          const full = join(dir, name);
+          if (statSync(full).isDirectory()) walk(full);
+          else files.push(full);
+        }
+      };
+      walk(outDir);
+      const keep = files
+        .map((f) => `/${relative(outDir, f).split(sep).join('/')}`)
+        .filter((p) => p !== '/sw.js' && p !== '/index.html' && !p.endsWith('.map'))
+        .sort();
+      const hash = createHash('sha256');
+      for (const p of [...keep, '/index.html']) hash.update(p).update(readFileSync(join(outDir, p)));
+      const version = hash.digest('hex').slice(0, 12);
+      await build({
+        configFile: false,
+        root,
+        logLevel: 'warn',
+        define: { __SW_VERSION__: JSON.stringify(version), __PRECACHE__: JSON.stringify(keep) },
+        build: {
+          outDir,
+          emptyOutDir: false,
+          copyPublicDir: false,
+          sourcemap: false,
+          lib: { entry: resolve(root, 'src/sw/sw.ts'), formats: ['iife'], name: 'blinkSw', fileName: () => 'sw.js' },
+        },
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), serviceWorker()],
   server: {
     host: '127.0.0.1',
     port: 5173,

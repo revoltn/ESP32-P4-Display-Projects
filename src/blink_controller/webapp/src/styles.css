@@ -2756,3 +2756,342 @@ input[aria-invalid='true'] {
     z-index: 1;
   }
 }
+/* ---- the installable app: connection strip, bottom bar, notifications page, phone pass (README "Phone app") ---- */
+
+.conn-strip:empty {
+  display: none;
+}
+.conn-strip {
+  display: flex;
+  flex-direction: column;
+  flex-basis: calc(100% + 2 * var(--gutter));
+  margin: 0 calc(-1 * var(--gutter)) -8px;
+}
+.topbar .conn-strip .conn:first-child {
+  border-top: 1px solid var(--border);
+}
+.conn:last-child {
+  border-bottom: 0;
+}
+.conn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px var(--gutter);
+  font-size: 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+.conn > span {
+  flex: 1 1 240px;
+}
+.conn-offline {
+  background: var(--warn-bg);
+  color: var(--text);
+}
+.conn-signin {
+  background: var(--bad-bg);
+}
+.conn-waiting {
+  background: var(--info-bg);
+}
+.conn-refused {
+  background: var(--bad-bg);
+}
+.conn-update {
+  background: var(--ok-bg);
+}
+.conn-close {
+  font-size: 1.3rem;
+  line-height: 1;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.menu-app {
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding-top: 8px;
+}
+
+.notifications-page {
+  max-width: 760px;
+}
+.notifications-page .card + .card,
+.notifications-page .card + .notice,
+.notifications-page .notice + .card {
+  margin-top: 14px;
+}
+.btn-big {
+  min-height: 48px;
+  padding: 10px 18px;
+  font-size: 1rem;
+}
+.big-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 0;
+}
+.big-check input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  flex: none;
+}
+.big-check.indent {
+  padding-left: 32px;
+}
+.block {
+  display: block;
+}
+.prefs fieldset {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 10px 0 0;
+  padding: 8px 0 0;
+}
+.prefs fieldset:disabled {
+  opacity: 0.55;
+}
+.prefs legend {
+  font-weight: 600;
+  padding: 0;
+}
+.quiet-times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 32px;
+}
+.quiet-times input {
+  min-height: 44px;
+  font: inherit;
+}
+.device-list,
+.notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.device-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.device-row:first-child {
+  border-top: 0;
+}
+.device-main {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.device-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.device-rename {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.device-rename input {
+  min-height: 36px;
+  font: inherit;
+  flex: 1 1 140px;
+}
+.notes li {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.notes li:first-child {
+  border-top: 0;
+}
+.install-help ol {
+  margin: 4px 0 8px;
+  padding-left: 22px;
+}
+
+/* The bottom bar (components/BottomNav.tsx): in the page only at phone width. */
+.bnav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-shadow: 0 -2px 12px rgb(0 0 0 / 8%);
+}
+.bnav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  padding: 6px 2px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.72rem;
+  cursor: pointer;
+  list-style: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.bnav-item::-webkit-details-marker {
+  display: none;
+}
+.bnav-item.active,
+.bnav-more.active > .bnav-item {
+  color: var(--accent);
+  font-weight: 600;
+}
+.bnav-item:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+.bnav-icon-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.bnav-badge {
+  position: absolute;
+  top: -4px;
+  left: 14px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bad);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.bnav-more {
+  position: relative;
+}
+.bnav-sheet {
+  position: absolute;
+  right: 6px;
+  bottom: calc(100% + 6px);
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 22%);
+  overflow: hidden;
+}
+.bnav-sheet a {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 16px;
+  color: var(--text);
+  text-decoration: none;
+}
+.bnav-sheet a + a {
+  border-top: 1px solid var(--border);
+}
+.bnav-sheet a.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --bnav-h: calc(57px + env(safe-area-inset-bottom));
+  }
+  /* The bottom bar replaces the top navigation on a phone. */
+  .topbar .nav {
+    display: none;
+  }
+  .topbar {
+    padding-top: calc(8px + env(safe-area-inset-top));
+    padding-left: max(var(--gutter), env(safe-area-inset-left));
+    padding-right: max(var(--gutter), env(safe-area-inset-right));
+  }
+  .main {
+    padding-bottom: calc(var(--bnav-h) + 24px);
+  }
+  .footer {
+    padding-bottom: calc(var(--bnav-h) + 12px);
+  }
+  .toasts {
+    bottom: calc(var(--bnav-h) + 8px);
+  }
+  .live-dot {
+    font-size: 0;
+    gap: 0;
+  }
+  /* On a phone the first tap anywhere enables sound; a button that vanishes on that tap would move the page under
+     the finger (the tap then misses what it was aimed at). */
+  .sound-gate {
+    display: none;
+  }
+  .topbar-right {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .role {
+    display: none;
+  }
+  /* Thumb-sized controls. */
+  .btn,
+  .btn-small {
+    min-height: 44px;
+  }
+  .alert-menu > summary {
+    width: 44px;
+    height: 44px;
+  }
+  /* The bell is not at the right edge on a phone: open its panel across the screen, not off its left side. */
+  .alert-menu-panel {
+    position: fixed;
+    left: var(--gutter);
+    right: var(--gutter);
+    top: calc(64px + env(safe-area-inset-top));
+    width: auto;
+    max-height: calc(100vh - 64px - var(--bnav-h) - 24px);
+    overflow-y: auto;
+  }
+  .tile-actions {
+    gap: 8px;
+  }
+  .tile-actions .btn {
+    flex: 1 1 auto;
+  }
+  .actions .btn {
+    flex: 1 1 auto;
+  }
+  /* Long addresses and ids (the System page's sign-in link, file paths) wrap instead of widening the page. */
+  .main code,
+  .main .path {
+    overflow-wrap: anywhere;
+  }
+  .back {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+@media (display-mode: standalone) {
+  /* Installed: no browser frame around it, so keep clear of the status bar and the rounded corners. */
+  .topbar {
+    padding-top: calc(8px + env(safe-area-inset-top));
+  }
+  .footer {
+    display: none;
+  }
+}

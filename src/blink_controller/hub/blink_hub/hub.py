@@ -33,6 +33,7 @@ from .pipeline import Pipeline, StillsStage
 from .push import PushService
 from .retention import RetentionService
 from .settings import Settings
+from .webpush import WebPush
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ class Hub:
     def __init__(
         self, settings: Settings, blink: BlinkClient | None = None, detector: Detector | None = None,
         notify_options: dict[str, Any] | None = None, push_command: list[str] | None = None,
+        webpush_options: dict[str, Any] | None = None,
     ) -> None:
         self.settings = settings
         self.db = Database(settings.db_path)
@@ -71,6 +73,10 @@ class Hub:
         # A doorbell press with a picture (plan 5.1): the snapshot at a press, and the last pipeline stage (a press's clip).
         self.doorbell = DoorbellShots(self)
         self.notifier.compose_picture = self.doorbell.compose_picture
+        # Web Push to people's phones (kents_plan_v02 section 1): the notifier's built-in kind beside Apprise.
+        self.webpush = WebPush(self.db, self.secrets, lambda: self.config.doc, self.media, self.alerts, **(webpush_options or {}))
+        self.notifier.people = self.webpush
+        self.webpush.http_hosts.update(h.strip().lower() for h in settings.webpush_test_hosts.split(",") if h.strip())
         self.pipeline = Pipeline(
             settings,
             self.db,
@@ -127,6 +133,7 @@ class Hub:
         health_schema(self.db)
         self.audit.open()
         self.secrets.load()
+        self.webpush.open()
         self.bus.bind(asyncio.get_running_loop())
         self.config.on_change.append(self._config_changed)
         self.config.on_reject.append(self._config_rejected)
