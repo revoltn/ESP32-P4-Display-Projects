@@ -6,6 +6,9 @@ import { Dashboard } from './pages/Dashboard';
 import { Events } from './pages/Events';
 import { EventView } from './pages/EventView';
 import { Later, NotFound } from './pages/Later';
+import { Notifications } from './pages/Notifications';
+import { OfflineSync } from './state/offline';
+import { PushProvider, WorkerMessages } from './state/push';
 import { CamerasSettings } from './pages/settings/Cameras';
 import { ConfigEditor } from './pages/settings/ConfigEditor';
 import { Displays } from './pages/settings/Displays';
@@ -56,6 +59,7 @@ export function AppRoutes() {
         <Route path="events/:id" element={<EventView />} />
         <Route path="timeline" element={<Timeline />} />
         <Route path="system" element={<System />} />
+        <Route path="notifications" element={<Notifications />} />
         <Route path="settings" element={<Settings />}>
           <Route index element={<CamerasSettings />} />
           <Route path="config" element={<ConfigEditor />} />
@@ -77,9 +81,13 @@ export function App() {
     <BrowserRouter>
       <LiveProvider>
         <SessionProvider fallback={(load, retry) => <SessionFallback load={load} retry={retry} />}>
-          <AlertsProvider>
-            <AppRoutes />
-          </AlertsProvider>
+          <PushProvider>
+            <OfflineSync />
+            <WorkerMessages />
+            <AlertsProvider>
+              <AppRoutes />
+            </AlertsProvider>
+          </PushProvider>
         </SessionProvider>
       </LiveProvider>
     </BrowserRouter>

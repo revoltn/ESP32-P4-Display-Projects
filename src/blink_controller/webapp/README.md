@@ -169,6 +169,68 @@ shapes it does not know are edited as JSON.
 - History lists the kept versions; "Show changes" compares one with the current version; "Go back
   to this" rolls back (saved as a new version).
 
+## Phone app and notifications
+
+`kents_plan_v02.md` section 1, requirements FR-APP-01 to 13. Built 2026-11-28 against fakes; not yet tried on
+a real phone behind the real sign-in proxy.
+
+**Installing.** `public/manifest.webmanifest` (standalone, start and scope `/`, the brand mark as icons:
+`public/icons/`, drawn by `scripts/make-icons.py`) is linked with `crossorigin="use-credentials"` because it
+sits behind the sign-in proxy. Chrome on Android offers "Install app" (or "Add to home screen") from its menu;
+where the browser offers it to the page (`beforeinstallprompt`), the bell menu and the Notifications page show
+an "Install app" button. Once installed, the app opens full screen with its own icon.
+
+**The service worker** (`src/sw/`) is hand-written and built by the `blink-sw` plugin in `vite.config.ts` into
+one file, `dist/sw.js` (about 11 KB), after the app, with the list of built files and a version made from their
+contents. It is registered from `main.tsx` in a built app only.
+
+- install: keeps `/` (the app shell) and every built file under `blink-shell-<version>`; a shell that comes
+  back redirected or not as HTML (signed out) fails the install, so the old version stays;
+- page loads: network first (4 s), then the kept shell when there is no answer or the proxy says the hub is
+  down (502, 503, 504). A redirect (the sign-in page) passes through and is never kept;
+- pictures (`/events/*/thumb`, `/cameras/*/still`, `/stills/*`): network first, a copy kept in
+  `blink-thumbs-v1`, at most about 30 MB, least recently used out (`lib/offline/thumbs.ts`);
+- the API's JSON is never touched by the worker; the page keeps its own copy (below);
+- a new version waits until the person presses "Reload" in the strip under the header.
+
+The decisions are plain functions (`sw/logic.ts`, `sw/handlers.ts`) tested with mocked events
+(`sw/sw.test.ts`).
+
+**Offline.** `src/lib/offline/` is a thin data layer over a small IndexedDB wrapper (`idb.ts`, no library):
+
+- `reads.ts`: the reads in `api/endpoints.ts` for `me`, `cameras`, the first page of `events`, one `event`
+  (the last 200 opened) and the Timeline's range go to the hub first; the answer is kept for the signed-in
+  person; when the hub cannot be reached the kept copy is shown and the strip under the header says
+  "Offline ... as of HH:MM". Clips and live view say they need the hub.
+- `outbox.ts`, `actions.ts`: mark reviewed, mark all reviewed and snooze taken offline are kept and sent in
+  order later ("Waiting to send (n)"); a 4xx drops one and says why.
+- A sign-in that ran out (the proxy's redirect, its HTML page, or 401; `api/client.ts` uses
+  `redirect: 'manual'`) shows "Sign in again", never "offline". Then, and when another person signs in on the
+  device, everything kept is cleared (`store.ts`); "Forget data on this device" on the Notifications page does
+  the same.
+
+**Notifications.** The Notifications page (bell menu, or Alerts in the phone's bottom bar) shows this device's
+state and asks the browser for permission only when "Turn on notifications on this device" is pressed. The app
+subscribes with the hub's public key (`GET /push/key`) and gives the subscription to the hub
+(`POST /push/subs`); it checks in again on every start. Each person chooses kinds, cameras and quiet hours
+(`PUT /me/prefs`), and can rename, mute or remove their devices; admins see everyone's devices. A notification
+has Open and Snooze 1 hour (the camera, through `POST /alerts/snooze` with the person's session; if the session
+ran out the app opens instead; with no hub the snooze waits in the outbox). The worker keeps the last 50
+notifications for the list on the page, readable offline.
+
+**Privacy: what leaves the house.** Only an encrypted push message (under 3 KB: title, short text, event id,
+camera id, time) goes through the browser maker's push service (Google's for Chrome on Android); the service
+cannot read it. The notification's picture is fetched by the phone from the hub itself, through a signed link
+that works for 10 minutes for that one thumbnail. No account with Google or anyone else is needed; the hub signs
+with its own key pair (hub README, "Phone notifications").
+
+**Phone layout.** At 640 px and narrower a bottom bar (Cameras, Timeline, Events, Alerts, More) replaces the
+top navigation, within thumb reach and above the gesture area (safe-area insets); buttons are at least 44 px
+high; the "Enable sound" button is hidden (the first tap enables sound anyway, and a button that vanished on
+that tap moved the page under the finger); the bell menu opens across the screen. Chosen over a better top bar
+because the three pages the family uses are then one tap away with the thumb. Screenshots 60 to 71 in
+`_e2e/shots` (`e2e/pwa.spec.ts`).
+
 ## Develop
 
 Needs Node 22.12 or newer (built with Node 24 and npm 12). Start the hub as in its README, with
@@ -255,7 +317,15 @@ where Blink would be (doorbell and live messages on the page's socket, POST /liv
 press, toast, Watch live; then the bell-menu switch, a press opening live view on Events, the countdown from the
 picture (`system.live.doorbell_s` set to 15 through the real config API and read by a viewer on `/me`), Back moving
 the page underneath, the view closing by itself and the page back on Events, and no second open for a repeat press
-(screenshots 32 to 36). Screenshots go to `_e2e/shots/` (or
+(screenshots 32 to 36). `e2e/pwa.spec.ts` covers the installable app: the manifest and worker served right, the worker
+taking control, an offline reload showing Home and Timeline from the device with the banner and the pictures, an
+action taken offline waiting and replaying in order, and the Notifications page. The page's `PushManager` is
+replaced by a stand-in whose subscription points at a fake push service the test starts on 127.0.0.1 (the hub
+accepts it only because the e2e hub runs with `BLINK_HUB_WEBPUSH_TEST_HOSTS=127.0.0.1`), so "Send a test" reaches
+that fake, and a push is simulated by handing it straight to the worker over the DevTools protocol
+(`ServiceWorker.deliverPushMessage`). That does NOT prove that a browser vendor's push service delivers the hub's
+message, that the browser decrypts it, that a locked phone shows it, or that its picture loads there (screenshots
+60 to 71). Screenshots go to `_e2e/shots/` (or
 `E2E_SHOTS`). The teardown stops the hub. Clip playback needs H.264: run with `E2E_CHANNEL=msedge` (or chrome).
 
 ## Layout
@@ -269,13 +339,18 @@ src/
   state/        session (who am I, role, zone), live (socket context), cameras, useResource,
                 alerts (unread, toasts, highlight, sound, desktop, sign-in notice), configDoc
                 (merge patch with If-Match, one retry on 412)
-  components/   Layout, SchemaForm, BlinkPanel, DeviceCard, ui, Toasts, BellIcon
+  components/   Layout, SchemaForm, BlinkPanel, DeviceCard, ui, Toasts, BellIcon, BottomNav (phones),
+                OfflineBanner (offline, waiting to send, sign in again, new version), AppMenuItems
+  sw/           the service worker (sw.ts), its decisions (logic.ts, handlers.ts), register.ts (page side)
+  lib/offline/  idb.ts, reads.ts (cache then network), outbox.ts, actions.ts, store.ts (clearing),
+                thumbs.ts (picture cache), notes.ts (notifications received), status.ts
+  state/        also push (this device's notifications, install offer) and offline (status, replay)
   pages/        Dashboard, Events, EventView, Timeline, System, Later, settings/* (Alerts among them)
   lib/          also alerts (toasts, highlight, detector record, words), chime (WebAudio, saved
                 settings), alertTargets (service forms to Apprise addresses), alertRules (rule drafts)
   test/         component tests with a fake hub and a fake socket (a fake AudioContext in audio.ts)
 e2e/            Playwright: global setup/teardown, proxy, spec
-scripts/        gen-api-types.mjs, licenses.mjs
+scripts/        gen-api-types.mjs, licenses.mjs, make-icons.py (the app icons, with the hub's Pillow)
 ```
 
 ## Dependencies
@@ -300,7 +375,7 @@ type-only peers; nothing of them is bundled.
 
 Development only: vite 8.3.6, @vitejs/plugin-react 6.2.1, vitest 5.1.0, jsdom 31.0.0,
 @testing-library/react 16.3.3, /dom 10.4.2, /jest-dom 7.0.1, /user-event 14.6.8,
-openapi-typescript 7.13.0, @types/node 24.19.2 (MIT); typescript 5.9.3 and @playwright/test 1.65.0
+openapi-typescript 7.13.0, @types/node 24.19.2, fake-indexeddb 6.2.8 (the offline layer's tests) (MIT); typescript 5.9.3 and @playwright/test 1.65.0
 (Apache-2.0). TypeScript stays on 5.9 because openapi-typescript 7 asks for TypeScript 5.
 
 ## Not checked by a person on a real browser
@@ -318,7 +393,10 @@ tried with a real trackpad pinch, on a real phone or in Safari, nor with Kent's 
 the export's folder writer has run only against a fake folder (the e2e test checks the ZIP path), and a ZIP over 4 GB
 has not been made (ZIP64 is tested with a lowered limit). The doorbell live view (Watch live, auto-open, its countdown)
 has only run against a fake POST /live and a silent video socket: never with a real press, a real camera waking, or a
-real refusal from Blink.
+real refusal from Blink. The installable app and its notifications have not been installed on a real phone, have
+not run behind the real sign-in proxy, and no real push message has arrived (the tests use a fake push service and
+hand pushes straight to the worker); whether the notification's picture loads on the phone, how long the proxy's
+session lasts there and what Android's battery saving does to delivery are not known yet.
 
 ## Hub gaps
 

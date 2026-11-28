@@ -296,6 +296,32 @@ class ExportCfg(Model):
     max_gb: float = Field(default=50, gt=0, le=4000, description="The most one export (Timeline, Export) may hold, in GB.")
 
 
+class WebPushTtlCfg(Model):
+    doorbell: int = Field(default=60, ge=0, le=86400, description="Seconds a doorbell press waits for a phone that is off (urgency high).")
+    alert: int = Field(default=600, ge=0, le=86400, description="Seconds a movement alert waits (urgency normal).")
+    health: int = Field(default=3600, ge=0, le=86400, description="Seconds a health alert waits (urgency low).")
+
+
+class WebPushCfg(Model):
+    """Notifications to the family's phones by Web Push (kents_plan_v02 section 1). The keys are made on first use and kept
+    in the private secrets file; only the encrypted message leaves the house, through the browser maker's push service."""
+
+    enabled: bool = Field(default=True, description="Send Web Push notifications to the devices people switched on.")
+    contact: str = Field(
+        default="https://blink-hub.invalid",
+        pattern=r"^(mailto:[^@\s]+@[^@\s]+|https://[A-Za-z0-9.-]+)$",
+        description="Who runs this hub, for the push services (the VAPID 'sub' claim): a mailto: address or an https:// site with "
+        "no path. Set it to your own; the default is a placeholder.",
+    )
+    ttl_s: WebPushTtlCfg = WebPushTtlCfg()
+    pictures: bool = Field(
+        default=True,
+        description="Put the event's thumbnail in the notification through a signed link that works for 10 minutes and for that "
+        "one picture only.",
+    )
+    max_per_user_hour: int = Field(default=30, ge=1, le=1000, description="Flood guard: at most this many notifications per person per hour.")
+
+
 class SystemCfg(Model):
     timezone: str = Field(default="Australia/Brisbane", description="IANA zone name used for clip folders, schedules and the displays' clocks.")
     share_network_path: str = Field(default="", max_length=260, description="The share's network path, shown beside clips so a file can be found from a PC. Display only.")
@@ -311,6 +337,7 @@ class SystemCfg(Model):
     card: CardCfg = CardCfg()
     export: ExportCfg = ExportCfg()
     push_events: bool = Field(default=False, description="Receive Blink push notifications. Opt-in (NFR-PRIV-03).")
+    webpush: WebPushCfg = WebPushCfg()
 
     @field_validator("timezone")
     @classmethod

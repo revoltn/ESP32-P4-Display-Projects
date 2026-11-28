@@ -351,6 +351,14 @@ class AlertService:
                 used_targets.update(fresh)
                 sent += len(fresh)
 
+        people = getattr(self.notifier, "people", None)
+        if fired and people is not None:
+            # Web Push to the people who want it (webpush.py), whether the rule is in_app or external.
+            try:
+                people.alert_fired(facts, fired)
+            except Exception:
+                log.exception("alerts: web push for event %s failed", event_id)
+
         message = None
         first = next(((r, m, t) for r, m, t in fired if r.in_app), None)
         if first is not None:

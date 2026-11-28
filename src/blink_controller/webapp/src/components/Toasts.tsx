@@ -7,6 +7,7 @@ import { ago } from '../lib/time';
 import { useCameras } from '../state/cameras';
 import { useAlerts } from '../state/alerts';
 import { useSession } from '../state/session';
+import { AppMenuItems } from './AppMenuItems';
 import { BellIcon } from './BellIcon';
 import { Notice } from './ui';
 
@@ -115,7 +116,7 @@ export function SoundGate() {
   return (
     <button
       type="button"
-      className="btn btn-small"
+      className="btn btn-small sound-gate"
       onClick={() => void sound.enable()}
       title="Browsers keep a page silent until you use it once. Click to let alerts make a sound."
       data-testid="enable-sound"
@@ -170,6 +171,7 @@ export function AlertMenu() {
           picture starts, unless you click or tap it, and goes back to the page you were on. Each live view wakes the camera and uses
           its battery.
         </p>
+        <AppMenuItems />
         {isAdmin && (
           <p>
             <NavLink to="/settings/alerts">Alert rules and targets</NavLink>

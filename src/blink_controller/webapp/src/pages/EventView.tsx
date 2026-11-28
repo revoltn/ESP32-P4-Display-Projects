@@ -6,17 +6,27 @@ import type { HubEvent } from '../api/types';
 import { AdminOnly } from '../components/Layout';
 import { Badge, CopyButton, Dialog, Dl, ErrorNotice, Loading, Notice, useConfirm } from '../components/ui';
 import { deliveryText, labelText, notificationSummary, parseAnalysis, skippedText } from '../lib/alerts';
+import { setReviewed } from '../lib/offline/actions';
 import { bytes, kindText } from '../lib/format';
 import { duration, formatEventTime, formatTs } from '../lib/time';
 import { useCameras } from '../state/cameras';
 import { useLive } from '../state/live';
+import { useOffline } from '../state/offline';
 import { useSession } from '../state/session';
 import { useResource } from '../state/useResource';
 
 /** The clip player (HTTP Range). Also used by the Timeline page's detail panel, which starts it at once. */
 export function Player({ ev, autoPlay = false }: { ev: HubEvent; autoPlay?: boolean }) {
   const [failed, setFailed] = useState(false);
+  const { offline } = useOffline();
   if (!ev.clip) return <p className="empty">This event has no clip.</p>;
+  if (offline) {
+    return (
+      <p className="empty" data-testid="clip-offline">
+        The clip plays from the hub, which cannot be reached now. Try again when you are back online.
+      </p>
+    );
+  }
   const poster = ev.stills[0] ? api.stillUrl(ev.stills[0].id, { w: 960, h: 540, fit: 'contain', fmt: 'webp' }) : undefined;
   return (
     <div className="player">
@@ -193,8 +203,9 @@ export function EventView() {
     if (!loaded || loaded.id !== id || loaded.kind === 'system' || autoReviewed.current === id) return;
     autoReviewed.current = id;
     if (loaded.reviewed_by.includes(me.user)) return;
-    api.patchEvent(id, { reviewed: true }).then(
-      (updated) => ev.set(updated),
+    // Offline too: kept in the outbox and sent when the hub is back (lib/offline/actions.ts).
+    setReviewed(loaded, true, me.user).then(
+      (r) => ev.set(r.event),
       (err: unknown) => setActionError(err),
     );
   }, [loaded, id, me.user, ev]);
@@ -203,7 +214,8 @@ export function EventView() {
     setBusy(true);
     setActionError(null);
     try {
-      ev.set(await api.patchEvent(id, body));
+      if (body.reviewed !== undefined && body.pinned === undefined && ev.data) ev.set((await setReviewed(ev.data, body.reviewed, me.user)).event);
+      else ev.set(await api.patchEvent(id, body));
     } catch (err) {
       setActionError(err);
     } finally {

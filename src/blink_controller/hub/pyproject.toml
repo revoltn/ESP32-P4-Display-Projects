@@ -19,6 +19,8 @@ dependencies = [
     "apprise==2.2.0",
     "opencv-python-headless==5.0.0.93",
     "numpy==2.5.4",
+    # Web Push to the family's phones (kents_plan_v02 section 1): VAPID and the message encryption.
+    "pywebpush==2.5.0",
 ]
 
 [project.scripts]

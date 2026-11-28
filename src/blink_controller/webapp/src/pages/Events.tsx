@@ -18,6 +18,7 @@ import {
   type KindFilter,
 } from '../lib/events';
 import { labelText } from '../lib/alerts';
+import { markAllReviewed } from '../lib/offline/actions';
 import { kindText } from '../lib/format';
 import { duration, formatEventTime } from '../lib/time';
 import { useAlerts } from '../state/alerts';
@@ -274,7 +275,11 @@ export function Events() {
     setMarkBusy(true);
     setMarkNote(null);
     try {
-      await api.markAllReviewed();
+      const { queued } = await markAllReviewed(); // offline: kept and sent later (lib/offline/actions.ts)
+      if (queued) {
+        setMarkNote({ kind: 'ok', text: 'Marked as read here. Waiting to send: the hub is told when it can be reached.' });
+        return;
+      }
       setMarkNote({ kind: 'ok', text: 'Everything up to now is marked as read for you.' });
       await loadFirst(true);
       alerts.refresh();

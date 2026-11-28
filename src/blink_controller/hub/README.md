@@ -86,7 +86,9 @@ user, label filters), `test_detect_replay`, and `test_detect_model` (the real mo
 loopback stand-ins for Google's services) and `test_push` (the guard with the switches off and on, which Blink client
 id is used, the service with a scripted child, press and clip de-duplication), and `test_timeline` (`GET /timeline`:
 range overlap, colour inputs, cap, cameras filter, roles, the index the query walks) and `test_export` (plan, the ZIP
-opened and checked, ZIP64, cap, roles, the log).
+opened and checked, ZIP64, cap, roles, the log), and `test_webpush` (phone notifications against a fake push service on
+127.0.0.1 that decrypts what the hub sent: keys, subscriptions and ownership, preferences, who gets what, payload,
+lifetime and urgency, 404/410, retries and rest, the flood guard, the signed picture link, nothing secret in the log).
 
 ## Timeline and export (2026-11-28)
 
@@ -424,6 +426,63 @@ Not done yet: health alerts (`health:<code>`), the dry-run of a rule against sto
 editor (zones are edited in the configuration), the firmware upload route. The Docker build
 with the model stage and self-test has not been run (no Docker daemon was running on the development PC);
 the Python side is tested, and the real model through the real child process was run by hand.
+
+## Phone notifications (Web Push)
+
+`kents_plan_v02.md` section 1, requirements FR-APP-07 to 11; the web app's side is in its README, "Phone app and
+notifications". Built 2026-11-28, tested against a fake push service on 127.0.0.1 only.
+
+**How it works.** A person presses "Turn on notifications on this device" in the web app; the browser makes a
+push subscription with the hub's public key and the app gives it to the hub (`POST /api/v1/push/subs`). When an
+alert rule fires (in-app or external), a doorbell press arrives through Blink push, or (after the merge) the
+health watch raises something, `webpush.py` asks each subscribed person's preferences (`prefs.py`: kinds,
+cameras, quiet hours, muted devices) and sends one encrypted message per device. It is the notifier's second
+delivery kind, beside the Apprise targets (`notify.Notifier.people`): addressed to people, not to a secret.
+
+- Records: table `push_sends` (one row per notification and person, a delivery per device, the same words and
+  retry delays as the alerts' deliveries: +30 s, +2 min, +10 min, never past the message's lifetime), kept 30
+  days; `GET /push/log` shows them (yours; admins everyone's).
+- Lifetime and urgency (`system.webpush.ttl_s`): doorbell 60 s high, alert 600 s normal, health 3600 s low.
+- 404 or 410 from the push service: the device unsubscribed, its row in `push_subs` is deleted. Other failures
+  count on the device; from three in a row it rests (5 min, doubling, at most 6 h).
+- Flood guard: `system.webpush.max_per_user_hour` (default 30) per person; above it the rest are held
+  (`reason = flood_cap`) and one notice says so.
+- A person told about an event is not told again for 10 minutes (a press and the alert for the same press). A
+  press is not sent while its camera, or everything, is snoozed.
+- Subscriptions must be https on a known browser push service (Google, Mozilla, Microsoft, Apple), so a
+  signed-in user cannot make the hub post somewhere else. `BLINK_HUB_WEBPUSH_TEST_HOSTS` lets the web app's
+  end-to-end tests use a plain-http fake on 127.0.0.1; leave it empty in a real deployment.
+
+**Configuration** (`system.webpush`): `enabled` (default true), `contact` (the VAPID `sub` claim: a `mailto:`
+address or an `https://` site without a path; the default `https://blink-hub.invalid` is a placeholder: set your
+own), `ttl_s` (`doorbell`, `alert`, `health`), `pictures` (default true), `max_per_user_hour`.
+
+**Keys.** One VAPID key pair, made on first use and kept in `<data>/secrets.json` as `webpush_vapid_key`
+(PEM), plus `webpush_picture_key` for the picture links. Never logged, never in the configuration or the
+repository. They appear by name on the Secrets page; deleting `webpush_vapid_key` makes a new pair and every
+device has to turn notifications on again (the app replaces a subscription made with an old key by itself).
+
+**Tables** (additive, created by `webpush.py` and `prefs.py` at start): `push_subs(id, user, endpoint UNIQUE,
+p256dh, auth, ua, label, created_at, seen_at, last_ok_at, fails, rest_until, muted)`, `push_sends(...)`,
+`user_prefs(user PRIMARY KEY, data_json, updated_at)`.
+
+**Picture in the notification.** The thumbnail is behind the sign-in proxy. With `pictures` on, each message
+carries `/api/v1/push/pic/<event>?e=<expiry>&s=<signature>`: HMAC-SHA256 with `webpush_picture_key` over the
+event id and the expiry, the 320 px thumbnail of that one event only, valid for 10 minutes, no listing, no other
+file. `ProxyAuth` lets that one path through without an identity but still only from the trusted proxy; the
+route checks the signature. The phone's service worker fetches it (with the session if it has one) and shows it
+as a data URL. Without a session it works only if the proxy also lets `/api/v1/push/pic/` through; otherwise
+the notification simply has no picture.
+
+**Privacy: what leaves the house.** The encrypted message (under 3 KB) goes through the browser maker's push
+service (for Chrome on Android, Google's); that service sees the device's endpoint and the message's size and
+time, not its text. The text holds a title ("Person at Driveway"), a short line, the event and camera ids and a
+time. Optionally the phone fetches the signed thumbnail link from the hub, through the proxy. Nothing else is
+sent, and the hub needs no account with Google or anyone.
+
+**Routes** (any signed-in user): `GET /push/key`, `POST /push/subs`, `GET /push/subs`, `PATCH /push/subs/{id}`,
+`DELETE /push/subs/{id}` (own; admins any), `POST /push/test`, `GET /push/log`, `GET`/`PUT /me/prefs`, and
+`GET /push/pic/{event}` (by signed link only).
 
 ## Where things are stored
 

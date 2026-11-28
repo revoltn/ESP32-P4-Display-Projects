@@ -739,6 +739,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/push/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The hub's Web Push public key, for PushManager.subscribe() */
+        get: operations["push_key_api_v1_push_key_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/push/subs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your devices with notifications on (admins: everyone's) */
+        get: operations["push_devices_api_v1_push_subs_get"];
+        put?: never;
+        /** Switch notifications on for this device, or refresh it (upsert by endpoint, for the signed-in user) */
+        post: operations["push_subscribe_api_v1_push_subs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/push/subs/{sub_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Switch notifications off for a device (yours; admins: any) */
+        delete: operations["push_device_delete_api_v1_push_subs__sub_id__delete"];
+        options?: never;
+        head?: never;
+        /** Rename or mute one of your devices */
+        patch: operations["push_device_patch_api_v1_push_subs__sub_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/push/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test notification to all your devices now */
+        post: operations["push_test_api_v1_push_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/push/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The latest notifications sent to you (admins: to anyone) */
+        get: operations["push_log_api_v1_push_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/prefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your notification preferences (defaults until you change them) */
+        get: operations["prefs_get_api_v1_me_prefs_get"];
+        /** Replace your notification preferences */
+        put: operations["prefs_put_api_v1_me_prefs_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/push/pic/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A notification's picture by signed link: one event's 320 px thumbnail, for 10 minutes. No sign-in needed */
+        get: operations["push_picture_api_v1_push_pic__event_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -750,6 +872,16 @@ export interface components {
              * @enum {string}
              */
             op: "reboot" | "rescan" | "usb_reconnect" | "cleanup";
+        };
+        /** DevicePatch */
+        DevicePatch: {
+            /** Label */
+            label?: string | null;
+            /**
+             * Muted
+             * @description A muted device gets nothing but tests.
+             */
+            muted?: boolean | null;
         };
         /** EventPatch */
         EventPatch: {
@@ -868,6 +1000,45 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** KindPrefs */
+        KindPrefs: {
+            /**
+             * Doorbell
+             * @description A press of the doorbell.
+             * @default true
+             */
+            doorbell: boolean;
+            /**
+             * Person
+             * @description An alert in which a person was seen.
+             * @default true
+             */
+            person: boolean;
+            /**
+             * Vehicle
+             * @description An alert in which a vehicle was seen.
+             * @default false
+             */
+            vehicle: boolean;
+            /**
+             * Animal
+             * @description An alert in which an animal was seen.
+             * @default false
+             */
+            animal: boolean;
+            /**
+             * Motion
+             * @description Any movement alert, whatever was seen.
+             * @default false
+             */
+            motion: boolean;
+            /**
+             * Health
+             * @description The hub's health watch: a display offline, the drive removed, ...
+             * @default false
+             */
+            health: boolean;
+        };
         /** LiveOpen */
         LiveOpen: {
             /**
@@ -941,6 +1112,199 @@ export interface components {
              */
             pin: string;
         };
+        /**
+         * Prefs
+         * @description One person's notification settings. The defaults are what a person gets before changing anything.
+         */
+        Prefs: {
+            /**
+             * On
+             * @description Master switch: no notifications at all when off.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * @default {
+             *       "doorbell": true,
+             *       "person": true,
+             *       "vehicle": false,
+             *       "animal": false,
+             *       "motion": false,
+             *       "health": false
+             *     }
+             */
+            kinds: components["schemas"]["KindPrefs"];
+            /**
+             * Cameras
+             * @description 'all', or the camera ids to be told about.
+             * @default all
+             */
+            cameras: "all" | string[];
+            /**
+             * @default {
+             *       "on": false,
+             *       "start": "22:00",
+             *       "end": "07:00",
+             *       "doorbell": true
+             *     }
+             */
+            quiet: components["schemas"]["QuietHours"];
+        };
+        /** PushDevice */
+        PushDevice: {
+            /** Id */
+            id: number;
+            /** User */
+            user: string;
+            /** Label */
+            label: string;
+            /**
+             * Browser
+             * @description Browser and system, from the User-Agent when it subscribed.
+             */
+            browser: string;
+            /**
+             * Service
+             * @description Host name of the push service (never the full endpoint).
+             */
+            service: string;
+            /** Created */
+            created: number;
+            /**
+             * Seen
+             * @description When the app on this device last checked in.
+             */
+            seen: number | null;
+            /**
+             * Last Ok
+             * @description When a notification last reached the push service for it.
+             */
+            last_ok: number | null;
+            /**
+             * Fails
+             * @description Failed sends in a row.
+             */
+            fails: number;
+            /** Muted */
+            muted: boolean;
+            /** Mine */
+            mine: boolean;
+        };
+        /** PushDevices */
+        PushDevices: {
+            /**
+             * Devices
+             * @description Your devices; an admin gets everyone's.
+             */
+            devices: components["schemas"]["PushDevice"][];
+            /**
+             * People
+             * @description Admins: devices per person. Null for everyone else.
+             */
+            people: components["schemas"]["PushPerson"][] | null;
+        };
+        /** PushKey */
+        PushKey: {
+            /**
+             * Key
+             * @description The hub's VAPID public key (applicationServerKey), base64url. Made on first use.
+             */
+            key: string;
+            /**
+             * Enabled
+             * @description system.webpush.enabled: when false nothing is sent (a test still is).
+             */
+            enabled: boolean;
+            /**
+             * Pictures
+             * @description system.webpush.pictures: notifications may carry the event's thumbnail.
+             */
+            pictures: boolean;
+        };
+        /** PushLog */
+        PushLog: {
+            /** Sends */
+            sends: components["schemas"]["PushSendRecord"][];
+        };
+        /** PushPerson */
+        PushPerson: {
+            /** User */
+            user: string;
+            /** Devices */
+            devices: number;
+        };
+        /** PushSendRecord */
+        PushSendRecord: {
+            /** Id */
+            id: number;
+            /** User */
+            user: string;
+            /** Kind */
+            kind: string;
+            /** Event */
+            event: string | null;
+            /** Camera */
+            camera: string | null;
+            /** Created */
+            created: number;
+            /** Title */
+            title: string;
+            /**
+             * Reason
+             * @description Why it was held back (flood_cap), else null.
+             */
+            reason: string | null;
+            /** Deliveries */
+            deliveries: {
+                [key: string]: string | number | null;
+            }[];
+        };
+        /** PushTestResult */
+        PushTestResult: {
+            /**
+             * Devices
+             * @description Your devices the test went to.
+             */
+            devices: number;
+            /**
+             * Sent
+             * @description Accepted by the push service (the phone shows it when it is next online).
+             */
+            sent: number;
+            /** Failed */
+            failed: number;
+            /**
+             * Gone
+             * @description Devices the push service said no longer exist; they were removed.
+             */
+            gone: number;
+        };
+        /** QuietHours */
+        QuietHours: {
+            /**
+             * On
+             * @default false
+             */
+            on: boolean;
+            /**
+             * Start
+             * @description HH:MM in the hub's time zone.
+             * @default 22:00
+             */
+            start: string;
+            /**
+             * End
+             * @description HH:MM; earlier than start = past midnight; equal = all day.
+             * @default 07:00
+             */
+            end: string;
+            /**
+             * Doorbell
+             * @description A doorbell press still comes through in quiet hours.
+             * @default true
+             */
+            doorbell: boolean;
+        };
         /** SecretValue */
         SecretValue: {
             /** Value */
@@ -963,6 +1327,41 @@ export interface components {
              * @description Or until this time, epoch seconds. Give one of the two.
              */
             until?: number | null;
+        };
+        /** SubKeys */
+        SubKeys: {
+            /**
+             * P256Dh
+             * @description The browser's P-256 public key, base64url.
+             */
+            p256dh: string;
+            /**
+             * Auth
+             * @description The browser's 16-byte auth secret, base64url.
+             */
+            auth: string;
+        };
+        /**
+         * SubscriptionBody
+         * @description What PushManager.subscribe() gave the browser (its toJSON()), plus a name for the device.
+         */
+        SubscriptionBody: {
+            /**
+             * Endpoint
+             * @description The push service address; https, a known browser push service.
+             */
+            endpoint: string;
+            keys: components["schemas"]["SubKeys"];
+            /**
+             * Label
+             * @description A name for this device; default from the browser.
+             */
+            label?: string | null;
+            /**
+             * Replaces
+             * @description The endpoint this one replaces (pushsubscriptionchange).
+             */
+            replaces?: string | null;
         };
         /**
          * TimelineEvent
@@ -2623,6 +3022,300 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_key_api_v1_push_key_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushKey"];
+                };
+            };
+        };
+    };
+    push_devices_api_v1_push_subs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushDevices"];
+                };
+            };
+        };
+    };
+    push_subscribe_api_v1_push_subs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "user-agent"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscriptionBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushDevice"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_device_delete_api_v1_push_subs__sub_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sub_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_device_patch_api_v1_push_subs__sub_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sub_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DevicePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushDevice"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_test_api_v1_push_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushTestResult"];
+                };
+            };
+        };
+    };
+    push_log_api_v1_push_log_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushLog"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prefs_get_api_v1_me_prefs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prefs"];
+                };
+            };
+        };
+    };
+    prefs_put_api_v1_me_prefs_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Prefs"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prefs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_picture_api_v1_push_pic__event_id__get: {
+        parameters: {
+            query: {
+                /** @description Expiry, epoch seconds. */
+                e: string;
+                /** @description Signature. */
+                s: string;
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/webp": unknown;
+                };
+            };
+            /** @description Bad link */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Link expired */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -47,6 +47,10 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
 
+    # TESTS ONLY (the web app's end-to-end tests): host names whose plain-http push endpoints the hub accepts, so a
+    # fake push service on 127.0.0.1 can stand in for a browser's. Empty in every real deployment (webpush.py).
+    webpush_test_hosts: str = ""
+
     # Refuse to start unless share_dir and data_dir are mounts of their own (folders on the server
     # mapped into the container), never the container's own filesystem. On in the Docker image.
     require_mounts: bool = False

@@ -1284,9 +1284,97 @@
           "description": "Receive Blink push notifications. Opt-in (NFR-PRIV-03).",
           "title": "Push Events",
           "type": "boolean"
+        },
+        "webpush": {
+          "$ref": "#/$defs/WebPushCfg",
+          "default": {
+            "enabled": true,
+            "contact": "https://blink-hub.invalid",
+            "ttl_s": {
+              "alert": 600,
+              "doorbell": 60,
+              "health": 3600
+            },
+            "pictures": true,
+            "max_per_user_hour": 30
+          }
         }
       },
       "title": "SystemCfg",
+      "type": "object"
+    },
+    "WebPushCfg": {
+      "additionalProperties": false,
+      "description": "Notifications to the family's phones by Web Push (kents_plan_v02 section 1). The keys are made on first use and kept\nin the private secrets file; only the encrypted message leaves the house, through the browser maker's push service.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Send Web Push notifications to the devices people switched on.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "contact": {
+          "default": "https://blink-hub.invalid",
+          "description": "Who runs this hub, for the push services (the VAPID 'sub' claim): a mailto: address or an https:// site with no path. Set it to your own; the default is a placeholder.",
+          "pattern": "^(mailto:[^@\\s]+@[^@\\s]+|https://[A-Za-z0-9.-]+)$",
+          "title": "Contact",
+          "type": "string"
+        },
+        "ttl_s": {
+          "$ref": "#/$defs/WebPushTtlCfg",
+          "default": {
+            "doorbell": 60,
+            "alert": 600,
+            "health": 3600
+          }
+        },
+        "pictures": {
+          "default": true,
+          "description": "Put the event's thumbnail in the notification through a signed link that works for 10 minutes and for that one picture only.",
+          "title": "Pictures",
+          "type": "boolean"
+        },
+        "max_per_user_hour": {
+          "default": 30,
+          "description": "Flood guard: at most this many notifications per person per hour.",
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Max Per User Hour",
+          "type": "integer"
+        }
+      },
+      "title": "WebPushCfg",
+      "type": "object"
+    },
+    "WebPushTtlCfg": {
+      "additionalProperties": false,
+      "properties": {
+        "doorbell": {
+          "default": 60,
+          "description": "Seconds a doorbell press waits for a phone that is off (urgency high).",
+          "maximum": 86400,
+          "minimum": 0,
+          "title": "Doorbell",
+          "type": "integer"
+        },
+        "alert": {
+          "default": 600,
+          "description": "Seconds a movement alert waits (urgency normal).",
+          "maximum": 86400,
+          "minimum": 0,
+          "title": "Alert",
+          "type": "integer"
+        },
+        "health": {
+          "default": 3600,
+          "description": "Seconds a health alert waits (urgency low).",
+          "maximum": 86400,
+          "minimum": 0,
+          "title": "Health",
+          "type": "integer"
+        }
+      },
+      "title": "WebPushTtlCfg",
       "type": "object"
     },
     "WebappCfg": {
@@ -1518,7 +1606,18 @@
         "export": {
           "max_gb": 50.0
         },
-        "push_events": false
+        "push_events": false,
+        "webpush": {
+          "contact": "https://blink-hub.invalid",
+          "enabled": true,
+          "max_per_user_hour": 30,
+          "pictures": true,
+          "ttl_s": {
+            "alert": 600,
+            "doorbell": 60,
+            "health": 3600
+          }
+        }
       }
     },
     "esp_devices": {

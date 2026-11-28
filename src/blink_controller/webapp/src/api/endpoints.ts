@@ -1,5 +1,7 @@
 // Every hub call the app makes, in one place.
 
+import { cachedRead } from '../lib/offline/reads';
+import { ensureOwner } from '../lib/offline/store';
 import { ApiError, request, urlFor, type QueryParams } from './client';
 import type {
   AlertsPage,
@@ -51,15 +53,19 @@ export type BlinkLoginStart =
   | { kind: 'started'; data: Record<string, unknown> }
   | { kind: 'unavailable'; reason: string; detail: string; blink: BlinkState | null };
 
+/** Reads the family uses offline (lib/offline/reads.ts): asked of the hub first, kept, and shown from this device when it is out of reach. */
+const RECENT_EVENT_PAGES = { prefix: 'events:', max: 10 };
+const OPENED_EVENTS = { prefix: 'event:', max: 200 };
+
 export const api = {
   async me(): Promise<Me> {
-    return (await request('get', '/api/v1/me')).data;
+    return cachedRead('me', async () => (await request('get', '/api/v1/me')).data, { fresh: (me) => ensureOwner(me.user) });
   },
 
   // ---- cameras ------------------------------------------------------------------------------------
 
   async cameras(): Promise<CamerasResponse> {
-    return untyped<CamerasResponse>((await request('get', '/api/v1/cameras')).data);
+    return cachedRead('cameras', async () => untyped<CamerasResponse>((await request('get', '/api/v1/cameras')).data));
   },
 
   cameraStillUrl(cameraId: string, query: StillQuery & { v?: string | null }): string {
@@ -88,12 +94,16 @@ export const api = {
   // ---- events -------------------------------------------------------------------------------------
 
   async events(query: EventsQuery, signal?: AbortSignal): Promise<EventsPage> {
-    return untyped<EventsPage>((await request('get', '/api/v1/events', { query, signal })).data);
+    const load = async () => untyped<EventsPage>((await request('get', '/api/v1/events', { query, signal })).data);
+    // A first page (no cursor) is kept per filter: the recent list opens offline as it was last seen.
+    return query.cursor ? load() : cachedRead(`events:${JSON.stringify(query)}`, load, { group: RECENT_EVENT_PAGES });
   },
 
   /** Camera events overlapping a range, compact (the Timeline page). Typed by the contract. */
   async timeline(query: TimelineQuery, signal?: AbortSignal): Promise<TimelineResponse> {
-    return (await request('get', '/api/v1/timeline', { query, signal })).data;
+    const load = async () => (await request('get', '/api/v1/timeline', { query, signal })).data;
+    // The page's main read (a range) is kept as "the last viewed range"; stepping reads (order, limit, camera) are not.
+    return query.order || query.limit || query.camera ? load() : cachedRead('timeline', load);
   },
 
   /** What an export would hold (admin). With meta, the text of export.csv and index.html too. */
@@ -112,7 +122,8 @@ export const api = {
   },
 
   async event(id: string, signal?: AbortSignal): Promise<HubEvent> {
-    return untyped<HubEvent>((await request('get', '/api/v1/events/{event_id}', { path: { event_id: id }, signal })).data);
+    const load = async () => untyped<HubEvent>((await request('get', '/api/v1/events/{event_id}', { path: { event_id: id }, signal })).data);
+    return cachedRead(`event:${id}`, load, { group: OPENED_EVENTS });
   },
 
   async patchEvent(id: string, patch: EventPatch): Promise<HubEvent> {
@@ -297,6 +308,8 @@ export function describeError(err: unknown): string {
       return 'The hub cannot be reached. Check the connection and try again.';
     case 'admin_required':
       return 'This needs the admin role.';
+    case 'signin_required':
+      return 'Your sign-in has run out. Reload the page to sign in again.';
     case 'untrusted_peer':
     case 'no_identity':
       return 'You are not signed in through the proxy. Reload the page to sign in again.';

@@ -34,7 +34,8 @@ from .api_common import (
     still_response, validation_handler,
 )
 from .api_device import request_snapshot
-from .auth import AuthError, WebUser, identify
+from .api_push import PICTURE_PREFIX, add_push_routes
+from .auth import AuthError, WebUser, identify, parse_networks, peer_trusted
 from .blink import BlinkUnavailable
 from .config import ConfigConflict, ConfigInvalid
 from .config_models import DEVICE_ID_PATTERN, ConfigDoc
@@ -49,6 +50,12 @@ from .talk import serve_talk
 log = logging.getLogger(__name__)
 
 OPEN_PATHS = frozenset({"/healthz"})
+# Files of the installable web app that need their own type and caching: the browser checks the worker for an
+# update on every navigation, so it must never come from a cache, and it controls the whole site from the root.
+APP_FILES: dict[str, tuple[str, dict[str, str]]] = {
+    "sw.js": ("text/javascript", {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"}),
+    "manifest.webmanifest": ("application/manifest+json", {"Cache-Control": "no-cache"}),
+}
 
 
 class ProxyAuth:
@@ -65,6 +72,12 @@ class ProxyAuth:
             return
         client = scope.get("client")
         peer = client[0] if client else None
+        if scope["type"] == "http" and scope["path"].startswith(PICTURE_PREFIX):
+            # A notification's picture: the signed, expiring link is the permission (api_push.py), checked by the
+            # route. It must still come through the trusted proxy; an identity is not needed and not read.
+            if peer_trusted(peer, parse_networks([*self.hub.config.doc.webapp.trusted_proxies, *self.hub.trusted_proxies_extra()])):
+                await self.app(scope, receive, send)
+                return
         try:
             user = identify(
                 peer=peer,
@@ -1032,6 +1045,10 @@ def create_web_app(hub: Hub) -> FastAPI:
         finally:
             hub.bus.unsubscribe(sub)
 
+    # ---- phone notifications (api_push.py) ----------------------------------------------------------
+
+    add_push_routes(app, hub)
+
     # ---- the web app's files ------------------------------------------------------------------------
 
     dist = Path(hub.settings.web_dist).resolve() if hub.settings.web_dist else None
@@ -1043,6 +1060,10 @@ def create_web_app(hub: Hub) -> FastAPI:
                 raise ApiError(404, "not_found", "no such API route")
             candidate = (dist / full_path).resolve()
             if full_path and candidate.is_file() and dist in candidate.parents:
+                special = APP_FILES.get(full_path)
+                if special is not None:  # the installable app's manifest and service worker (webapp/README.md)
+                    media_type, headers = special
+                    return FileResponse(candidate, media_type=media_type, headers=headers)
                 return FileResponse(candidate)
             return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
 
