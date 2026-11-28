@@ -158,7 +158,9 @@ class DoorbellShots:
         self.counts["requested"] += 1
         future: asyncio.Future = asyncio.get_running_loop().create_future()
         self._inflight[camera_id] = future
-        fetch = asyncio.ensure_future(self._fetch(camera_id, name))
+        fetch = asyncio.get_running_loop().create_task(self._fetch(camera_id, name), name=f"doorbell-snapshot-{camera_id}")
+        self.hub._side_tasks.add(fetch)  # the hub cancels it at stop
+        fetch.add_done_callback(self.hub._side_tasks.discard)
         timeout = self.timeout_s()
         done, _ = await asyncio.wait({fetch}, timeout=timeout)
         if fetch in done:
