@@ -45,7 +45,7 @@ EXPECTED_ROLES = {
     "GET /api/v1/events/{event_id}/clip": "viewer",
     "GET /api/v1/events/{event_id}/thumb": "viewer",
     "GET /api/v1/stills/{still_id}": "viewer",
-    "GET /api/v1/system": "viewer",
+    "GET /api/v1/system": "viewer",  # storage paths and display addresses inside it: family (left out for a viewer)
     "GET /api/v1/health": "viewer",
     "POST /api/v1/retention/sweep": "admin",
     "GET /api/v1/audit": "admin",
@@ -59,7 +59,7 @@ EXPECTED_ROLES = {
     "POST /api/v1/devices/{device_id}/key": "admin",
     "DELETE /api/v1/devices/{device_id}": "admin",
     "POST /api/v1/devices/{device_id}/cmd": "admin",
-    "GET /api/v1/devices/{device_id}/log": "viewer",
+    "GET /api/v1/devices/{device_id}/log": "family",
     "GET /api/v1/devices/{device_id}/metrics": "viewer",
     "GET /api/v1/config": "admin",
     "PATCH /api/v1/config": "admin",
@@ -170,6 +170,30 @@ async def test_family_may_pin_snooze_and_export_but_not_delete_or_configure(web)
         assert (await family.delete(f"/api/v1/events/{event_id}")).json()["error"] == "admin_required"
         assert (await family.get("/api/v1/config")).json()["error"] == "admin_required"
         assert (await family.get("/api/v1/audit")).json()["error"] == "admin_required"
+
+
+async def test_a_viewer_gets_no_paths_addresses_or_display_journal(web):
+    web.hub.config.patch({"system": {"share_network_path": "\\\\nas\\share\\Blink"}}, if_match=None, actor="test")
+    web.hub.devices.create("hall", "Hall")
+    web.hub.devices.register("hall", {"firmware": "1.0"}, "192.0.2.10")
+    for role in ROLES:
+        async with web.web_client(role=role, user=f"u-{role}") as c:
+            system = (await c.get("/api/v1/system")).json()
+            devices = (await c.get("/api/v1/devices")).json()["devices"]
+            log = await c.get("/api/v1/devices/hall/log")
+            (in_system,) = [d for d in system["devices"] if d["id"] == "hall"]
+            (listed,) = [d for d in devices if d["id"] == "hall"]
+            if role == "viewer":
+                assert "storage" not in system and system["share"]["network_path"] is None
+                assert in_system["ip"] is None and listed["ip"] is None
+                assert (log.status_code, log.json()["error"]) == (403, "family_required")
+                # the rest of the page is still there
+                assert system["share"]["total_bytes"] is not None and system["hub"]["version"]
+                assert in_system["firmware"] == "1.0"
+            else:
+                assert system["storage"]["share"]["path"] and system["share"]["network_path"] == "\\\\nas\\share\\Blink"
+                assert in_system["ip"] == "192.0.2.10" and listed["ip"] == "192.0.2.10"
+                assert log.status_code == 200 and log.json()["device"] == "hall"
 
 
 # ---- configuration: family names, users and people ----------------------------------------------------

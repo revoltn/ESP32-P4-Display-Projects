@@ -386,6 +386,16 @@ EXPORT_MIN_ROLE = min(exporter.EXPORT_ROLES, key=role_rank)
 Exporter = Annotated[WebUser, Depends(Require(EXPORT_MIN_ROLE, code="export_not_allowed"))]
 ZipExporter = Annotated[WebUser, Depends(Require(EXPORT_MIN_ROLE, code="export_not_allowed", action="export_zip", audit=True))]
 Talker = Annotated[WebUser, Depends(Require("family", action="talk_start", audit=True))]
+# Where things live on the network (storage paths, the share's network path, display addresses): family and up.
+# A viewer still gets the rest of the answer; these fields are left out (storage) or null (paths, addresses).
+ADDRESSES_MIN_ROLE = "family"
+
+
+def hide_addresses(device: dict[str, Any], user: WebUser) -> dict[str, Any]:
+    """A display as the API gives it, with its address null for a role below ADDRESSES_MIN_ROLE."""
+    if device is not None and not user.at_least(ADDRESSES_MIN_ROLE):
+        device["ip"] = None
+    return device
 ExportFrom = Annotated[str | None, Query(alias="from", description="Start, inclusive: epoch seconds or ISO 8601.")]
 ExportTo = Annotated[str | None, Query(description="End, exclusive. At most 31 days after from.")]
 ExportCameras = Annotated[list[str] | None, Query(description="Camera ids; repeat or comma-separate. Default: the cameras shown on the dashboard.")]
@@ -782,7 +792,8 @@ def create_web_app(hub: Hub) -> FastAPI:
             total = free = None
         last_clip = hub.db.scalar("SELECT MAX(completed_at) FROM clips WHERE state='complete'")
         counts = {r["state"]: r["n"] for r in hub.db.all("SELECT state, COUNT(*) AS n FROM clips GROUP BY state")}
-        return {
+        addresses = user.at_least(ADDRESSES_MIN_ROLE)
+        out = {
             "hub": {
                 "version": __version__, "started_at": iso_utc(hub.started_at),
                 "uptime_s": int(now - hub.started_at) if hub.started_at else 0,
@@ -793,7 +804,7 @@ def create_web_app(hub: Hub) -> FastAPI:
                 "timezone": doc.system.timezone, "tz_posix": tzrule.posix_tz(doc.system.timezone),
             },
             "share": {
-                "network_path": doc.system.share_network_path or None,
+                "network_path": (doc.system.share_network_path or None) if addresses else None,
                 "total_bytes": total, "free_bytes": free,
                 "library_bytes": hub.retention.library_bytes(),
                 "cap_bytes": int(doc.system.retention.share_cap_gb * 1024**3),
@@ -816,7 +827,7 @@ def create_web_app(hub: Hub) -> FastAPI:
             "alerts": hub.alerts.describe(),
             "blink": hub.blink.describe(),
             "push": hub.push.describe(),
-            "devices": hub.devices.list(),
+            "devices": [hide_addresses(d, user) for d in hub.devices.list()],
             "config": {
                 "version": hub.config.snapshot.version, "etag": hub.config.etag,
                 "rejection": hub.config.rejection.as_dict() if hub.config.rejection else None,
@@ -824,6 +835,9 @@ def create_web_app(hub: Hub) -> FastAPI:
             "sockets": {"devices": hub.bus.count("device"), "web": hub.bus.count("web")},
             "live": hub.live.describe(),
         }
+        if not addresses:
+            del out["storage"]  # paths and mount sources (where /share and /data really are): family and up
+        return out
 
     @app.get(f"{P}/health", response_model=HealthResponse, tags=["system"],
              summary="The health watch: every check with its level, one sentence and since when (every role)")
@@ -939,7 +953,7 @@ def create_web_app(hub: Hub) -> FastAPI:
 
     @app.get(f"{P}/devices", tags=["devices"], summary="Displays: online, last contact, versions, last heartbeat, health")
     async def devices(user: User) -> dict[str, Any]:
-        return {"devices": hub.devices.list()}
+        return {"devices": [hide_addresses(d, user) for d in hub.devices.list()]}
 
     @app.post(f"{P}/devices", status_code=201, tags=["devices"], summary="Add a display (admin). The key is shown once, here")
     async def device_add(body: NewDevice, user: Admin) -> dict[str, Any]:
@@ -978,9 +992,9 @@ def create_web_app(hub: Hub) -> FastAPI:
         return {"id": cmd_id, "op": body.op}
 
     @app.get(f"{P}/devices/{{device_id}}/log", tags=["devices"],
-             summary="The display's journal as kept by the hub, newest first (Wi-Fi drops, USB resets, boots)")
+             summary="The display's journal as kept by the hub, newest first (Wi-Fi drops, USB resets, boots; family)")
     async def device_log(
-        device_id: str, user: User,
+        device_id: str, user: Family,
         limit: Annotated[int, Query(ge=1, le=2000)] = 200,
         before: Annotated[float | None, Query(description="Only lines older than this epoch time (paging)")] = None,
         level: Annotated[Literal["all", "warn", "error"], Query(description="warn = warnings and errors")] = "all",

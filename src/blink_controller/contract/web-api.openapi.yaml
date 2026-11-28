@@ -1171,7 +1171,7 @@ paths:
     get:
       tags:
       - devices
-      summary: The display's journal as kept by the hub, newest first (Wi-Fi drops, USB resets, boots)
+      summary: The display's journal as kept by the hub, newest first (Wi-Fi drops, USB resets, boots; family)
       operationId: device_log_api_v1_devices__device_id__log_get
       parameters:
       - name: device_id

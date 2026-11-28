@@ -260,7 +260,7 @@ async def test_display_log_and_wifi_figures_are_kept(running):
                 break
             await asyncio.sleep(0.05)
 
-    async with running.web_client(role="viewer") as web:
+    async with running.web_client(role="family") as web:  # the journal: family and admin (a viewer: test_access)
         log = (await web.get(f"/api/v1/devices/{DEVICE_ID}/log")).json()
         assert [line["message"] for line in log["lines"]][1:] == [lines[1]["msg"], lines[0]["msg"]]   # newest first
         assert log["lines"][0]["code"] == "boot" and log["lines"][2]["level"] == "warn"

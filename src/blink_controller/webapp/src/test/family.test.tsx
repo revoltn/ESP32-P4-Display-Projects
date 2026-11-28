@@ -97,6 +97,33 @@ describe('a viewer', () => {
     expect(screen.getByRole('button', { name: 'Live' })).toBeInTheDocument();
   });
 
+  it('gets the System page without storage paths or display addresses (the hub leaves them out)', async () => {
+    const display = {
+      id: 'display-1', name: 'Hall', online: true, connected: true, last_seen: null, last_seen_ts: null, registered_at: null,
+      ip: null, firmware: '0.2.2', hardware: null, reset_reason: null, caps: {}, status: null, status_at: null, health: {}, cmd_results: [],
+    };
+    const storage = {
+      share: { path: '/share', known: true, own_mount: true, mount: { point: '/share', root: '/', fstype: 'cifs', source: '//nas/share' } },
+      data: { path: '/data', known: true, own_mount: true, mount: null },
+      required: true,
+    };
+    const asViewer = { ...system, devices: [display] };
+    const asFamily = { ...system, share: { ...system.share, network_path: '\\\\nas\\share' }, storage, devices: [{ ...display, ip: '192.0.2.10' }] };
+
+    const { unmount } = renderApp('/system', hub().on('GET /api/v1/system', asViewer), me('viewer'));
+    expect(await screen.findByText('Hall')).toBeInTheDocument();
+    expect(screen.getByText('0.2.2')).toBeInTheDocument();
+    expect(screen.queryByText('Clips saved on')).toBeNull();
+    expect(screen.queryByText('Folder')).toBeNull();
+    expect(screen.queryByText('Address')).toBeNull();
+    unmount();
+
+    renderApp('/system', hub().on('GET /api/v1/system', asFamily), me('family'));
+    expect(await screen.findByText('192.0.2.10')).toBeInTheDocument();
+    expect(screen.getByText('Clips saved on')).toBeInTheDocument();
+    expect(screen.getByText('\\\\nas\\share')).toBeInTheDocument();
+  });
+
   it('sees who reviewed an event by display name', async () => {
     const h = hub().on('GET /api/v1/events/ev1', event({ id: 'ev1', reviewed: true, reviewed_by: ['kim', 'pat'], reviewed_by_names: ['Kim', 'Parent One'] }));
     renderApp('/events/ev1', h, me('viewer'));

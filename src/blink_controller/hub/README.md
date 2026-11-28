@@ -147,7 +147,7 @@ Roles (kents_plan_v02 2.2), ordered, each with everything of the roles before it
 | Role | May |
 |---|---|
 | `viewer` | See cameras, the timeline, events and the digest; play and download clips; live view; mark reviewed; own notification settings |
-| `family` | Also: snooze alerts, ask for a snapshot, pin (keep) a clip, export, talk through a camera; switch mode when modes exist |
+| `family` | Also: snooze alerts, ask for a snapshot, pin (keep) a clip, export, talk through a camera; switch mode when modes exist; where things live: `GET /system` `storage` (paths and mount sources) and `share.network_path`, the displays' `ip` (in `GET /system` and `GET /devices`; null for a viewer), and `GET /devices/{id}/log` |
 | `admin` | Everything: delete, rules, zones, cameras, people, displays, secrets, configuration, Blink sign-in, retention sweep, `GET /audit`, the talk variant and loudness overrides |
 
 Where a role comes from, highest found wins: the proxy's `Remote-Role` mapped through `webapp.roles` (`admin`,

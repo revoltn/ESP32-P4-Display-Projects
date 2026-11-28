@@ -471,7 +471,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The display's journal as kept by the hub, newest first (Wi-Fi drops, USB resets, boots) */
+        /** The display's journal as kept by the hub, newest first (Wi-Fi drops, USB resets, boots; family) */
         get: operations["device_log_api_v1_devices__device_id__log_get"];
         put?: never;
         post?: never;
