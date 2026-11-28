@@ -328,6 +328,20 @@ this should go back to home page", and does the web app do it too?
   under Blink's limits (opens per hour, rest time). Requirements FR-LIVE-13 to 15, FR-WEB-28 and 29.
 - Not built yet: the snapshot with the alert (the bullets above).
 
+**Built 2026-11-28, the picture with the press (tested against the fakes only; not yet tried with a real press):**
+
+- The text alert goes out at the press as before and never waits. Then the hub asks the doorbell for a snapshot (the
+  same Blink call as the Refresh button), at most once per camera per `system.snapshots.on_request_min_gap_s` (60 s),
+  never while Blink is signed out or a live view of that camera is open. When it arrives (`snapshot_timeout_s`,
+  default 40) it becomes the press's picture, the toast and the event page show it, and each service that got the
+  text gets one more message, "<title> - picture", with the picture (Apprise cannot edit a sent message).
+- Refused or too slow: the best frame of the clip that follows within 120 s is sent instead (the clip and the press
+  are linked). Never more than one picture message per press; a second press inside the gap reuses the first picture.
+- Switch: `system.doorbell.snapshot` (default on), with `snapshot_timeout_s` and `clip_window_s`. Each press's
+  `data.picture` and a `doorbell_picture` line in the hub log say what happened. Requirements FR-PUSH-08 to 12.
+- The display's banner asks for the press's picture for about 8 s only (firmware: 3 tries, 4 s apart), so a later
+  picture reaches the display's tile (as the camera's latest still) but not its banner. A firmware change would fix it.
+
 ### 5.2 Health watch
 
 **Kent:** also alerts for these things.
@@ -350,6 +364,18 @@ this should go back to home page", and does the web app do it too?
   normal targets, with a "recovered" message when it clears, and no repeats while it stays bad.
 - Shown as a Health card on the System page and a small shield icon in the header that turns amber
   or red.
+
+**Built 2026-11-28 (tested against the fakes only):**
+
+- `health.py` with the ten checks above, each with its own switch and threshold under `system.health` (defaults as in
+  the table; no clips = 6 hours with at least 3 movement pushes; Wi-Fi poor = more than 10 drops in 24 h). Checked
+  every minute; one alert per change of level through the normal targets, one "recovered" message, no repeats, and a
+  restart does not alert again (the last level is kept in the database). Snooze "all" holds them back.
+- The drive-removed check uses Blink's `local_storage_usb_removed` / `..._inserted` pushes (needs push on), and clears
+  when a display sees the Sync Module write again. Card space says "unknown" until the display reports its free space.
+- Web: the shield in the header for everyone (neutral, amber, red, tooltip), the Health card at the top of the System
+  page, and a quiet notice (no sound) when something changes. `GET /health` for the app. Requirements FR-HEALTH-05 to
+  09, FR-WEB-31 and 32.
 
 ### 5.3 Daily digest
 
