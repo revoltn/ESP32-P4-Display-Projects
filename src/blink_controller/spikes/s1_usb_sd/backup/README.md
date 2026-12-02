@@ -7,7 +7,7 @@ stored Wi-Fi credentials and keys, so it never leaves this PC.
 
 | Item | Value |
 |---|---|
-| Board | Guition JC8012P4A1C 10.1", ESP32-P4 rev v1.3, MAC e8:f6:0a:e6:f4:3c, COM4 |
+| Board | Guition JC8012P4A1C 10.1", ESP32-P4 rev v1.3, MAC e8:f6:0a:xx:xx:xx, COM4 |
 | Size | 16777216 bytes |
 | SHA256 | `cfc4981cf8bc369c5caf643b5f6639dbc54d1429fb8819af97c4ba5809023d4a` |
 | Partition table in the image | nvs 0xb000, phy_init 0x11000, factory 0x20000 (8 MB), model 0x820000 (4 MB), coredump 0xc20000 |

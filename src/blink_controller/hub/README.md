@@ -253,7 +253,7 @@ parent folder `src/blink_controller/`, so the web app and `contract/` are availa
 `Dockerfile.dockerignore` lets only `hub/`, `webapp/` and `contract/` in. Built and run with
 Docker Desktop on 2026-11-21: healthy, the display simulator filed 10 clips through it, and the web
 app and its API answered on the web listener. Running on the home server since the same day: see
-"Running on Raider" below.
+"Running on an Unraid server" below.
 
 1. `cp .env.example .env` and set `BLINK_SHARE_DIR` to the folder on the host that the network
    share exposes (the container mounts it at `/share`), `BLINK_UID` / `BLINK_GID` to the owner of
@@ -606,7 +606,7 @@ folders on the server mapped into the container. The image sets `BLINK_HUB_REQUI
 at start the hub reads `/proc/self/mountinfo`, and if either folder is on the container's own
 filesystem (a missing mapping) it refuses to start and says which one. Nothing is written before
 that check. The log's first lines and the web app's System page say where both folders come from
-(for example `fuse.shfs /web_share/Blink at /share`). Natively the check is off by default.
+(for example `fuse.shfs /media_share/Blink at /share`). Natively the check is off by default.
 
 ## The share
 

@@ -10,7 +10,7 @@ from the hub's database or from runs of the hub's own pipelines; **published** o
 |---|---|---|
 | Camera battery | One live view = the camera streaming for as long as it is open (up to 5 min). Blink's two-year battery claim assumes about 5,900 s of live view, 43,200 s of motion recording and 4,800 s of live talk **per year**, about 150 s of camera activity a day | published ([Best Buy Q&A quoting Blink](https://www.bestbuy.com/site/questions/blink-outdoor-3rd-gen-wireless-1080p-security-camera-with-up-to-two-year-battery-life-black/6427069/question/79312ba7-2278-34c6-9ea8-bbc9d32ebd10); [Blink: battery life](https://support.blinkforhome.com/en_US/how-long-do-the-indoor-and-xt-camera-batteries-last)) |
 | Hub CPU, per camera being watched | Normaliser (copy video, re-encode sound): about 4 % of one core. Each display watching: about 12 % of one core (H.264 decode, scale, JPEG at 15 fps). Browsers: no transcoding | measured in the image: 6 s of 1080p in 0.22 s and 0.69 s |
-| Hub CPU, on Raider | Under 2 % of the 12 threads for one camera on one display plus browsers | estimate |
+| Hub CPU, on the home server | Under 2 % of the 12 threads for one camera on one display plus browsers | estimate |
 | Internet | Blink's relay sends 1-2 Mbit/s: 4-8 MB per 30 s | published (research findings 4) |
 | LAN / display Wi-Fi | 15 fps of 40-100 KB frames = 5-12 Mbit/s to the display. At the display's current -91 dBm this will not hold; the display steps quality and rate down | measured frame sizes on a test picture; Wi-Fi from the display's heartbeat |
 | Storage | Nothing: live view is not recorded | |
@@ -91,7 +91,7 @@ per camera, zones and detection, push, talk).
 |---|---|---|---|---|---|
 | 1 | **Camera and Sync Module health history**: battery voltage, temperature, Wi-Fi and sub-GHz signal, online, with trends and alerts | Battery cameras in Brisbane heat; predict battery swaps. The home-screen read the hub already does every 2 min carries all of it | blinkpy `camera.py`; ha-blink-plus API map; teslausb temperature monitor | No camera wake | S |
 | 2 | **Person / vehicle / animal filter** on every clip, before alerts go live | Makes Slack alerts worth reading; skips trees, headlights, cats | vidette `triage/detector.py` (YOLOX-S, Apache-2.0, OpenCV on CPU) | None | M |
-| 3 | **Offsite copy** of alerted and pinned clips (rclone, check before delete) | Raider is the NAS and the only copy, inside the house | watchman `docs/storage.md`; BlinkPi `destinations.py` | None | S-M |
+| 3 | **Offsite copy** of alerted and pinned clips (rclone, check before delete) | The home server is the NAS and the only copy, inside the house | watchman `docs/storage.md`; BlinkPi `destinations.py` | None | S-M |
 | 4 | **Daily digest** (one Slack message: counts, best stills, health warnings) | Shows the clip pipeline still works without opening anything | vidette Telegram digest | None | S |
 | 5 | **Visit grouping**: front camera and doorbell clips of one caller become one event and one alert | Your two cameras overlap; avoids double alerts | vidette `linked.py`, `stitch.py` | None | M |
 | 6 | **Camera wake ledger** | Turns section 2 into measurements | ha-blink-plus diagnostics | None | S |

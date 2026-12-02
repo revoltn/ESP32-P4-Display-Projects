@@ -27,7 +27,7 @@ sockets and the SM2's behaviour: [spike_s1_s2_results_v01.md](spike_s1_s2_result
         │                                                               │
         └── live view / snapshots / push via Blink cloud ──┐   ┌────────▼──────────────────┐
                                                            │   │ ESP32-P4 10.1" display     │
- ┌──────────────── Raider (Docker + NAS) ──────────────────▼┐  │  USB drive on microSD      │
+ ┌──────────────── Server (Docker + NAS) ──────────────────▼┐  │  USB drive on microSD      │
  │ blink-hub (Python / FastAPI / SQLite)                    │<─┤  clip scan + HTTP upload   │
  │  clip ingest → share      stills (ffmpeg)                │─>│  hub link (config, events) │
  │  Blink client: status, snapshots, push, live sessions    │  │  UI: summary / live / opts │
@@ -42,7 +42,7 @@ sockets and the SM2's behaviour: [spike_s1_s2_results_v01.md](spike_s1_s2_result
 | Part | Runs on | Role |
 |---|---|---|
 | Firmware | The display | Is the SM2's USB drive; finds and uploads clips; thin client for stills, live video and audio |
-| Hub | Raider, Docker | Stores clips; makes stills; talks to Blink; relays live view; runs zones and alerts; owns the configuration; serves the web app |
+| Hub | The home server, Docker | Stores clips; makes stills; talks to Blink; relays live view; runs zones and alerts; owns the configuration; serves the web app |
 | Web app | Browser, through Pangolin | The same views as the display, plus the editors |
 
 ### 1.2 Data flows
@@ -683,14 +683,14 @@ Volumes:
 | `/data` (private) | `hub.sqlite`, Blink tokens, device keys, notification secrets |
 
 Where the share is (requirements Q3). Kent names it by its network path, `\\<server>\<share>\Blink`.
-The hub runs on Raider itself, so it does not go over the network: Compose bind-mounts the folder on
-Raider's disk that `web_share` shares out, plus `/Blink`, at `/share`. Clips written there appear
+The hub runs on the home server itself, so it does not go over the network: Compose bind-mounts the folder on
+the home server's disk that `media_share` shares out, plus `/Blink`, at `/share`. Clips written there appear
 under the network path at once.
 
 - The folder is set in the Compose project's `.env` file as `BLINK_SHARE_DIR`. This is the one
   setting that cannot live in `config.json`, because `config.json` is inside the share. Moving the
   library means changing this line and restarting the hub.
-- The folder on Raider's disk is not known yet (requirements 7.2). It is looked up at first
+- The folder on the home server's disk is not known yet (requirements 7.2). It is looked up at first
   deployment.
 - The hub runs as the user and group that own the share's files, so that files it writes can be
   opened and deleted over the network like any others.

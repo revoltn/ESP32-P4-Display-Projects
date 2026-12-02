@@ -21,7 +21,7 @@ Results: [docs/spike_s1_s2_results_v01.md](docs/spike_s1_s2_results_v01.md).
 | [spikes/s2_sm2_trace](spikes/s2_sm2_trace/README.md) | Enumeration, the module's own format (MBR + exFAT, `.recs/` folder) and an automatic re-attach recorded. Per-event recording seen after the plan was cancelled (names in UTC). Idle behaviour and the 24 h run still to do |
 | [spikes/s4_mjpeg](spikes/s4_mjpeg/README.md) | Built, not flashed; PC loopback passes (15 fps) |
 | [spikes/h1_blink_client](spikes/h1_blink_client/README.md) | Both Blink clients wrapped behind one interface; 258 offline tests pass. Not run against Blink: the hub took the madmachinations client directly so the sign-in could happen from the web app |
-| [spikes/h5_pangolin](spikes/h5_pangolin/README.md) | Ready to run on Raider (about 15 minutes) |
+| [spikes/h5_pangolin](spikes/h5_pangolin/README.md) | Ready to run on the home server (about 15 minutes) |
 
 The board's original flash is backed up; see [spikes/s1_usb_sd/backup/](spikes/s1_usb_sd/backup/README.md).
 
@@ -65,7 +65,7 @@ commits.
 | Topic | Decision |
 |---|---|
 | USB offload | The ESP32-P4 emulates the drive itself |
-| Clip upload | HTTP from the display to the hub on Raider, which writes to the share |
+| Clip upload | HTTP from the display to the hub on the home server, which writes to the share |
 | Blink access | The hub logs into the Blink account; the display holds no Blink credentials |
 | Server side | A standalone Docker service, no Home Assistant |
 | Cameras | Three battery cameras and the doorbell: four tiles, no paging |

@@ -22,7 +22,7 @@ MOUNTINFO = Path("/proc/self/mountinfo")
 @dataclass(frozen=True)
 class Mount:
     point: str  # where it is mounted, e.g. /share
-    root: str  # the folder of the source filesystem that is mounted there, e.g. /web_share/Blink
+    root: str  # the folder of the source filesystem that is mounted there, e.g. /media_share/Blink
     fstype: str  # e.g. fuse.shfs, zfs, overlay, ext4
     source: str  # e.g. shfs
 

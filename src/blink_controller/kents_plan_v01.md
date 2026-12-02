@@ -20,7 +20,7 @@ The purpose of this project is to use the 10" ESP32 display to
 
 ## Webapp
 
-1. A webapp running on Raider that can access the stored files
+1. A webapp running on the home server that can access the stored files
   1.a access via login integration to pangolin
   1.b Same functionality as the ESP device to view and listen and talk 
 

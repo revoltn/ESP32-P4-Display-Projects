@@ -13,10 +13,10 @@ FR-ALERT-01 and 03, FR-WEB-01, FR-HUB-01 and 10, NFR-PWR-03.
 
 Turn the 10.1" ESP32-P4 display into a home camera panel for a Blink system:
 
-1. It plugs into the Blink Sync Module 2 as its USB drive, so every motion clip is copied to Raider
+1. It plugs into the Blink Sync Module 2 as its USB drive, so every motion clip is copied to the home server
    automatically and stays under Kent's control.
 2. It shows the cameras at a glance, and a live view with sound on tap.
-3. A web app on Raider offers the same views from a browser, plus zones and alerts.
+3. A web app on the home server offers the same views from a browser, plus zones and alerts.
 
 ## 2. Terms
 
@@ -24,15 +24,15 @@ Turn the 10.1" ESP32-P4 display into a home camera panel for a Blink system:
 |---|---|
 | SM2 | Blink Sync Module 2, the only Blink hub with a USB-A storage port |
 | Display | The Guition JC8012P4A1C 10.1" ESP32-P4 board running this project's firmware |
-| Hub | The `blink-hub` service in a Docker container on Raider |
-| Raider | Kent's home server: Docker host and NAS in one box |
-| Share | The folder on Raider's storage where clips, stills and the config file live |
+| Hub | The `blink-hub` service in a Docker container on the home server |
+| Home server | Kent's server at home: Docker host and NAS in one box |
+| Share | The folder on the home server's storage where clips, stills and the config file live |
 | Clip | A motion-triggered MP4 recording written by the SM2 |
 | Still | A single image of a camera: extracted from a clip, or a snapshot requested from Blink |
 | Snapshot | A new still requested from a camera through Blink's cloud; it wakes the camera |
 | Live view | An on-demand video and audio stream from a camera, relayed through Blink's cloud |
 | Talk | Sending microphone audio to a camera's speaker |
-| Pangolin | The reverse proxy with single sign-on that fronts Raider's web apps |
+| Pangolin | The reverse proxy with single sign-on that fronts the home server's web apps |
 
 ## 3. Context
 
@@ -42,7 +42,7 @@ Turn the 10.1" ESP32-P4 display into a home camera panel for a Blink system:
   **four cameras in total**, on one SM2.
 - **No Blink subscription.** This matters: only without a plan does the SM2 write each clip to its
   USB drive as it happens.
-- Raider running Docker, also the NAS; Pangolin in front of its web apps. The clip library starts in
+- The home server running Docker, also the NAS; Pangolin in front of its web apps. The clip library starts in
   the share `\\<server>\<share>\Blink`.
 - The 10.1" display board, with 2.4 GHz Wi-Fi. It can sit next to the SM2 on a short cable.
 - Local time zone: `Australia/Brisbane`.
@@ -254,7 +254,7 @@ W = Webapp, F = Firmware; "new" = added by research).
 
 | ID | Requirement | Pri | MS | v01 |
 |---|---|---|---|---|
-| FR-HUB-01 | The hub shall run as one Docker Compose project on Raider, with its data on the share and its secrets in a private volume. Which folder is the share shall be a deployment setting (initially `\\<server>\<share>\Blink`), changeable without touching code. | Must | M1 | W1 |
+| FR-HUB-01 | The hub shall run as one Docker Compose project on the home server, with its data on the share and its secrets in a private volume. Which folder is the share shall be a deployment setting (initially `\\<server>\<share>\Blink`), changeable without touching code. | Must | M1 | W1 |
 | FR-HUB-02 | Clip archiving, stills, zones and alerts shall work with no Blink login at all. | Must | M1 | new |
 | FR-HUB-03 | Blink sign-in shall be done by the user in the web app, including the two-factor step. The hub shall keep the session alive by itself afterwards. | Must | M2 | new |
 | FR-HUB-04 | The hub shall never attempt a full sign-in on its own. When the session is lost it shall show "Blink login needed" on every screen and wait for the user. | Must | M2 | new |
@@ -490,7 +490,7 @@ plays an event's clip. Not yet seen with a real press.
 | NFR-SEC-05 | Internal services (the browser streaming sidecar, any debug port) shall listen only inside the container network. |
 | NFR-SEC-06 | Errors returned by the web listener shall not contain file-system paths, tokens or secret values (2026-11-28 review: a still the decoder cannot read is reported without the decoder's words, which named the file). |
 | NFR-SEC-07 | One person's stop of a live view shall never end the view another person or a display is watching (2026-11-28 review: the session id reaches every page on `/ws`). |
-| NFR-PRIV-01 | Clips, stills and events stay on Raider. Alerts send one still to the services the user chose. |
+| NFR-PRIV-01 | Clips, stills and events stay on the home server. Alerts send one still to the services the user chose. |
 | NFR-PRIV-02 | Live view passes through Blink's servers, as it does in Blink's own app. |
 | NFR-PRIV-03 | If push events are enabled, the hub appears to Blink as an additional phone-like client. This shall be an explicit opt-in. |
 
@@ -537,8 +537,8 @@ what each one changed.
 |---|---|---|---|---|
 | Q1 | How many cameras in total? (More than 4 means paging on the summary.) | M2 | 3 + DOORBEL CAMERA = 4 | The 2x2 grid is exactly full. Paging is not built (FR-SUM-01, 06) |
 | Q2 | Where is the SM2, and can the display sit within about 1 m of it? | S1 | Can connect closely on a short usb cable | NFR-PWR-03 is met. The cable must still have its 5 V wire open (NFR-PWR-02) |
-| Q3 | Which share and folder on Raider, and how much space may the clip library use? How many days to keep? | M1 | This needs to be config - but `\\<server>\<share>\Blink` initially | The share folder is a deployment setting; size cap and days to keep are configuration with defaults (FR-HUB-01, 10). Two parts remain open, see 7.2 |
-| Q4 | What hostname will the web app have in Pangolin, and does Pangolin's tunnel client (Newt) run on Raider itself? This decides which address the hub trusts. | M2 | camera.example.org | The web app's public address (FR-WEB-01). Changed by Kent on 2026-11-21 to `ccamera.example.org`, behind Pangolin SSO; live since that day. Pangolin runs on the server itself (no Newt), see 7.2 |
+| Q3 | Which share and folder on the home server, and how much space may the clip library use? How many days to keep? | M1 | This needs to be config - but `\\<server>\<share>\Blink` initially | The share folder is a deployment setting; size cap and days to keep are configuration with defaults (FR-HUB-01, 10). Two parts remain open, see 7.2 |
+| Q4 | What hostname will the web app have in Pangolin, and does Pangolin's tunnel client (Newt) run on the home server itself? This decides which address the hub trusts. | M2 | camera.example.org | The web app's public address (FR-WEB-01). Changed by Kent on 2026-11-21 to `ccamera.example.org`, behind Pangolin SSO; live since that day. Pangolin runs on the server itself (no Newt), see 7.2 |
 | Q5 | Which alert services first (email, Slack, Discord, other)? | M4 | Slack - but config item | Slack is set up and tested first; services stay configuration (FR-ALERT-01). The still needs a Slack bot token (FR-ALERT-03) |
 | Q6 | What size and type of microSD card? | S1 | Why ? You are emulating a usb drive | Answered in 7.1. One 64 GB high-endurance card is needed |
 | Q7 | Is opting in to push events acceptable (the hub registers as an extra Blink client)? | M4 | Maybe | Stays off by default and optional. Spike H4 is itself an opt-in, so it waits for a yes (FR-EVT-04) |
@@ -555,7 +555,7 @@ by the display to upload each clip, and by the SM2 when the Blink app plays a cl
 - The board has no storage of its own that could do this. Its flash chip is 16 MB and holds the
   firmware; its RAM is 32 MB and is lost on every reset. Blink needs a drive of at least 1 GB and
   stops recording when less than 375 MB is free.
-- Passing each write straight on to Raider over Wi-Fi, with nothing stored locally, would make every
+- Passing each write straight on to the home server over Wi-Fi, with nothing stored locally, would make every
   recording depend on Wi-Fi and the hub at that instant. A Wi-Fi drop-out or a hub restart would
   look like a failing drive to the SM2, and clips recorded during it would be gone. FR-USB-06 and
   FR-CLIP-05 (keep recording, upload later) are only possible with local storage.
@@ -573,9 +573,9 @@ None of these blocks the first spikes.
 
 | Item | Needed by | How it gets settled |
 |---|---|---|
-| ~~The folder on Raider's own disk that `\\<server>\<share>` shares out~~ | M1 | **Settled 2026-11-21** from the owner's private server notes; the hub runs as Unraid's `nobody:users` (99:100), the owner of files on the share |
-| ~~Whether Pangolin's tunnel client (Newt) runs on Raider~~ | M2 | **Settled 2026-11-21:** Pangolin and Traefik run on the server itself; no Newt. Proxied requests arrive from Traefik's address, the only entry in `trusted_proxies`. Pangolin's SSO answers 401 to anonymous and forged-header requests before they reach the hub |
-| ~~Where the hub container sits on Raider's networks~~ | M1 | **Settled 2026-11-21 with Kent:** like the server's Trip Manager app, on the network Traefik reaches, with a fixed address; the display on the home network reaches its device listener |
+| ~~The folder on the home server's own disk that `\\<server>\<share>` shares out~~ | M1 | **Settled 2026-11-21** from the owner's private server notes; the hub runs as Unraid's `nobody:users` (99:100), the owner of files on the share |
+| ~~Whether Pangolin's tunnel client (Newt) runs on the home server~~ | M2 | **Settled 2026-11-21:** Pangolin and Traefik run on the server itself; no Newt. Proxied requests arrive from Traefik's address, the only entry in `trusted_proxies`. Pangolin's SSO answers 401 to anonymous and forged-header requests before they reach the hub |
+| ~~Where the hub container sits on the home server's networks~~ | M1 | **Settled 2026-11-21 with Kent:** like the server's Trip Manager app, on the network Traefik reaches, with a fixed address; the display on the home network reaches its device listener |
 | Size cap and days to keep for the clip library (rest of Q3) | M4 | The defaults stand (200 GB; 30 days for alert clips, 10 for the rest) until changed in the web app |
 | Push events yes or no (Q7) | M4 | Kent decides; the phone app's notifications are the thing to watch if it is tried |
 | Which generation the doorbell is (the newer one has a square picture) | M2 | Read from Blink in spike H1; the layout handles both |
@@ -592,7 +592,7 @@ None of these blocks the first spikes.
 | ESP 2.c Options screen; JSON config on the NAS with System / ESP device / Webapp trees | Kept | FR-OPT-01 … 06, FR-CFG-01 … 08 |
 | ESP 3.a Configure areas on a camera to detect changes | Kept, done on the hub | FR-ZONE-01 … 09 |
 | ESP 3.b Alerts to email, Slack, Discord via an open-source library | Kept: Apprise | FR-ALERT-01 … 08 |
-| Webapp 1. Web app on Raider with access to the stored files | Kept | FR-WEB-01, 04, 05, FR-HUB-01 |
+| Webapp 1. Web app on the home server with access to the stored files | Kept | FR-WEB-01, 04, 05, FR-HUB-01 |
 | Webapp 1.a Login integration with Pangolin | Kept | FR-WEB-02, 03, NFR-SEC-02 |
 | Webapp 1.b Same view / listen / talk as the display | Kept for view and listen; talk is "Could" | FR-WEB-06, 07 |
 | Firmware 1. Open-source replacement firmware for cameras, Sync Module 2, doorbell | **Not feasible.** None exists; findings recorded | Non-goals; research findings section 7 |

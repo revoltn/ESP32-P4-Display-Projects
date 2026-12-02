@@ -16,7 +16,7 @@ SERVER = """\
 3489 3375 0:137 / / rw,relatime - zfs mira/55aac17de97b rw,xattr,posixacl,casesensitive
 3491 3489 0:264 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw
 3498 3489 0:52 /appdata/blink-hub /data rw,nosuid,nodev,noatime - fuse.shfs shfs rw,user_id=0,group_id=0
-3499 3489 0:52 /web_share/Blink /share rw,nosuid,nodev,noatime - fuse.shfs shfs rw,user_id=0,group_id=0
+3499 3489 0:52 /media_share/Blink /share rw,nosuid,nodev,noatime - fuse.shfs shfs rw,user_id=0,group_id=0
 """
 
 MISSING_SHARE = """\
@@ -28,7 +28,7 @@ MISSING_SHARE = """\
 def test_the_servers_folders_are_mounts_and_the_app_is_not():
     found = mounts.parse_mountinfo(SERVER)
     share = mounts.mount_for(Path("/share/clips/front"), found)
-    assert share == mounts.Mount(point="/share", root="/web_share/Blink", fstype="fuse.shfs", source="shfs")
+    assert share == mounts.Mount(point="/share", root="/media_share/Blink", fstype="fuse.shfs", source="shfs")
     assert mounts.mount_for(Path("/data"), found).root == "/appdata/blink-hub"
     assert mounts.mount_for(Path("/app/web"), found).point == "/"
     assert mounts.mount_for(Path("/sharewolf"), found).point == "/"  # a name prefix is not a folder prefix
@@ -44,7 +44,7 @@ def test_where_reads_the_file(tmp_path):
     info = tmp_path / "mountinfo"
     info.write_text(SERVER)
     share = mounts.where(Path("/share"), info)
-    assert share.own_mount and "fuse.shfs shfs:/web_share/Blink at /share" in share.describe()
+    assert share.own_mount and "fuse.shfs shfs:/media_share/Blink at /share" in share.describe()
     app = mounts.where(Path("/app"), info)
     assert not app.own_mount and "container's own filesystem" in app.describe()
     unknown = mounts.where(Path("/share"), tmp_path / "missing")

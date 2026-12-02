@@ -396,7 +396,7 @@ in each section.
 | Item | Value |
 |---|---|
 | Firmware | s1_usb_sd, compiled `<banner line>`, variant: standard / syncio / usbdebug |
-| Board | JC8012P4A1C, MAC e8:f6:0a:e6:f4:3c, rev v1.3, panel label |
+| Board | JC8012P4A1C, MAC e8:f6:0a:xx:xx:xx, rev v1.3, panel label |
 | C6 firmware | esp_hosted `<from "wifi status">` |
 | Scratch card | make, model, size, speed class |
 | S2 card | make, model, size (64 GB high-endurance per design) |

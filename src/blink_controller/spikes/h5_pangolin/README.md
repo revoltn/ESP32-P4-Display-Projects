@@ -5,7 +5,7 @@ The hub will take the signed-in user's name and role from headers that Pangolin 
 before the hub's login code is trusted (technical approach 5.11, requirements NFR-SEC-02):
 
 1. If a browser sends those headers itself, does Pangolin remove or overwrite them?
-2. From which address do proxied requests reach an app on Raider? That address goes into the hub's
+2. From which address do proxied requests reach an app on the home server? That address goes into the hub's
    `trusted_proxies`. It depends on where Pangolin's tunnel client (Newt) runs.
 3. How does `Remote-Role` look for a user with more than one role?
 
@@ -26,8 +26,8 @@ shown, so the report is safe to paste.
 
 ## Steps
 
-1. **Start the echo server on Raider.** Copy this folder there and run `docker compose up -d`.
-2. **Add a temporary resource in Pangolin** pointing at `http://<Raider's address>:8099`, with
+1. **Start the echo server on the home server.** Copy this folder there and run `docker compose up -d`.
+2. **Add a temporary resource in Pangolin** pointing at `http://<the server's address>:8099`, with
    sign-in required and header forwarding on, under any spare host name.
 3. **Open that host name in a browser**, sign in, and press **Run tests**. Read the table:
    - T1 should show the four identity headers with your own details.
@@ -39,7 +39,7 @@ shown, so the report is safe to paste.
 5. **If you have a user with two roles**, sign in as that user, run again and note the
    `Remote-Role` value.
 6. **Test around the proxy.** From a PC on the home network:
-   `python probe_direct.py http://<Raider's address>:8099`. It prints the address the app saw and
+   `python probe_direct.py http://<the server's address>:8099`. It prints the address the app saw and
    the forged headers that arrived.
 7. **Clean up.** `docker compose down`, and delete the temporary resource in Pangolin.
 
