@@ -416,7 +416,8 @@ class HealthService:
             (since, now - MARK_SETTLE_S),
         )}
         s.clips = {r["camera_id"]: int(r["n"]) for r in self.db.all(
-            "SELECT camera_id, COUNT(*) AS n FROM clips WHERE state='complete' AND camera_id IS NOT NULL "
+            # Clips from the card only: a live view the hub saved itself (volume 'live') says nothing about the drive.
+            "SELECT camera_id, COUNT(*) AS n FROM clips WHERE state='complete' AND camera_id IS NOT NULL AND volume <> 'live' "
             "AND (start_utc >= ? OR completed_at >= ?) GROUP BY camera_id",
             (since - MARK_SETTLE_S, since),
         )}

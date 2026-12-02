@@ -152,6 +152,12 @@ class DoorbellShots:
         if any(s.camera_id == camera_id for s in hub.live.active()):
             await self._fallback(event_id, camera_id, "live_busy: a live view of this camera is open", rules)
             return
+        recordings = getattr(hub, "recordings", None)
+        if recordings is not None and recordings.expected(camera_id):
+            # A display opens the live view within a second of the press, and Blink serves one thing at a time: the
+            # snapshot must not take the camera from it. The picture is cut from that live view (live_record.py).
+            await self._fallback(event_id, camera_id, "live_expected: a display opens the live view at a press", rules)
+            return
 
         hub.snapshot_requests[camera_id] = t0
         self._update(event_id, state="requested", requested_at=time.time())
@@ -216,8 +222,11 @@ class DoorbellShots:
 
     async def _fetch(self, camera_id: str, blink_name: str) -> str:
         """Blink's snapshot, filed as the camera's latest still (no event yet). Returns the still's id."""
+        return await self._store(camera_id, await self.hub.blink.snapshot(blink_name))
+
+    async def _store(self, camera_id: str, jpeg: bytes) -> str:
+        """A picture of the camera as it is now, filed as its latest still (no event yet). Returns the still's id."""
         hub = self.hub
-        jpeg = await hub.blink.snapshot(blink_name)
         still = await asyncio.to_thread(hub.media.store_snapshot, camera_id, jpeg, hub.config.doc.system.timezone)
         now = time.time()
         with hub.db.transaction() as conn:
@@ -237,7 +246,8 @@ class DoorbellShots:
         self.counts["fallback"] += 1
         if pic is None:
             return
-        self._journal(event_id, camera_id, f"no snapshot ({reason}); the clip's best frame will be used", reason=reason[:200])
+        what = "a frame of the live view" if reason.startswith(("live_busy", "live_expected")) else "the clip's best frame"
+        self._journal(event_id, camera_id, f"no snapshot ({reason}); {what} will be used", reason=reason[:200])
         if pic.get("clip_event"):  # the clip arrived first
             await self._use_clip(event_id, camera_id, pic["clip_event"], rules)
 
@@ -246,7 +256,16 @@ class DoorbellShots:
         if still is None:
             self._journal(event_id, camera_id, "the clip that followed has no picture either", clip_event=clip_event)
             return
-        await self._offer(event_id, camera_id, still.id, "clip", copy=True, clip_event=clip_event, rules=rules)
+        # The press's own clip (its saved live view, live_record.py): the still is the press's already, no copy.
+        await self._offer(event_id, camera_id, still.id, "clip", copy=clip_event != event_id, clip_event=clip_event, rules=rules)
+
+    async def offer_live_frame(self, event_id: str, camera_id: str, jpeg: bytes) -> bool:
+        """A frame of the live view that followed the press: its picture, unless it already has one. True if used."""
+        press_ts = self.hub.db.scalar("SELECT ts FROM events WHERE id=?", (event_id,))
+        if press_ts is None:
+            return False
+        still_id = await self._store(camera_id, jpeg)
+        return await self._offer(event_id, camera_id, still_id, "live", arrived_s=max(0.0, time.time() - float(press_ts)))
 
     # ---- the picture --------------------------------------------------------------------------------
 
@@ -303,6 +322,7 @@ class DoorbellShots:
             "snapshot": f"snapshot arrived {arrived_s:.1f} s after the press" if arrived_s is not None else "snapshot arrived",
             "clip": "used the best frame of the clip that followed",
             "reused": "reused the picture of the press just before",
+            "live": f"used a frame of the live view, {arrived_s:.0f} s after the press" if arrived_s is not None else "used a frame of the live view",
         }[source]
         press_ts = hub.db.scalar("SELECT ts FROM events WHERE id=?", (event_id,)) or time.time()
         too_old = time.time() - float(press_ts) > hub.config.doc.system.alerts.max_age_s
@@ -350,6 +370,7 @@ class DoorbellShots:
             "snapshot": "a snapshot" + (f", {pic['arrived_s']:.0f} s after the press" if isinstance(pic.get("arrived_s"), (int, float)) else ""),
             "clip": "the best frame of the clip",
             "reused": "the picture of the press just before",
+            "live": "from the live view" + (f", {pic['arrived_s']:.0f} s after the press" if isinstance(pic.get("arrived_s"), (int, float)) else ""),
         }.get(pic.get("source"), "a picture")
         body = f"Picture for the doorbell press at {local} ({how})."
         if doc.webapp.public_url:
@@ -366,20 +387,24 @@ class DoorbellShots:
     async def run(self, ctx: ClipContext) -> None:
         hub = self.hub
         window = float(self.cfg().clip_window_s)
-        press = hub.db.one(
-            "SELECT id, ts, data FROM events WHERE kind='doorbell' AND source='push' AND camera_id=? AND ts >= ? AND ts <= ? "
-            "ORDER BY ABS(ts - ?) LIMIT 1",
-            (ctx.camera_id, ctx.start_utc - window, ctx.start_utc + CLIP_EARLY_S, ctx.start_utc),
-        )
-        if press is None:
-            return
-        press_id = press["id"]
-        with hub.db.transaction() as conn:
-            row = conn.execute("SELECT data FROM events WHERE id=?", (ctx.event_id,)).fetchone()
-            if row is not None:
-                data = loads(row["data"], {})
-                data["press_event"] = press_id
-                conn.execute("UPDATE events SET data=? WHERE id=?", (dumps(data), ctx.event_id))
+        if hub.db.scalar("SELECT 1 FROM events WHERE id=? AND kind='doorbell' AND source='push'", (ctx.event_id,)):
+            # The clip is the press's own: the saved live view that followed it (live_record.py).
+            press_id = ctx.event_id
+        else:
+            press = hub.db.one(
+                "SELECT id, ts, data FROM events WHERE kind='doorbell' AND source='push' AND camera_id=? AND ts >= ? AND ts <= ? "
+                "ORDER BY ABS(ts - ?) LIMIT 1",
+                (ctx.camera_id, ctx.start_utc - window, ctx.start_utc + CLIP_EARLY_S, ctx.start_utc),
+            )
+            if press is None:
+                return
+            press_id = press["id"]
+            with hub.db.transaction() as conn:
+                row = conn.execute("SELECT data FROM events WHERE id=?", (ctx.event_id,)).fetchone()
+                if row is not None:
+                    data = loads(row["data"], {})
+                    data["press_event"] = press_id
+                    conn.execute("UPDATE events SET data=? WHERE id=?", (dumps(data), ctx.event_id))
         pic = self.picture(press_id) or {}
         if not pic.get("clip_event"):
             pic = self._update(press_id, clip_event=ctx.event_id) or {}

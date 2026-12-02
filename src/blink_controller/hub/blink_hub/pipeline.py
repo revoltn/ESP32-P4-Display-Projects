@@ -134,15 +134,19 @@ class StillsStage:
         ctx.publish(messages.EventUpdatedMsg(event=ctx.event_id, change="stills"))
 
     def _drop_existing(self, event_id: str) -> None:
-        """A re-run (or a replaced clip) starts clean."""
-        for row in self.db.all("SELECT id, rel_path FROM stills WHERE event_id=?", (event_id,)):
+        """A re-run (or a replaced clip) starts clean.
+
+        Only stills cut from a clip go. A doorbell press that owns its clip (the saved live view, live_record.py)
+        keeps the picture it got before the clip existed: a snapshot or a live frame, which has no ``clip_id``.
+        """
+        for row in self.db.all("SELECT id, rel_path FROM stills WHERE event_id=? AND clip_id IS NOT NULL", (event_id,)):
             try:
                 (self.settings.share_dir / row["rel_path"]).unlink()
             except OSError:
                 pass
             # A camera whose latest picture was one of these gets its latest from this run.
             self.db.execute("UPDATE cameras SET latest_still_id=NULL, latest_still_at=NULL WHERE latest_still_id=?", (row["id"],))
-        self.db.execute("DELETE FROM stills WHERE event_id=?", (event_id,))
+        self.db.execute("DELETE FROM stills WHERE event_id=? AND clip_id IS NOT NULL", (event_id,))
 
 
 class Pipeline:

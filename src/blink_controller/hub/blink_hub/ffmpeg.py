@@ -102,6 +102,26 @@ def probe(ffprobe: str, path: Path) -> Probe:
     )
 
 
+def remux_ts(ffmpeg: str, src: Path, dest: Path, timeout_s: float = 180) -> tuple[bool, str]:
+    """A recorded MPEG-TS (H.264 + AAC, live_record.py) rewrapped as an MP4 that plays from its start. No re-encoding.
+
+    Returns (made a file, why not).
+    """
+    cmd = [
+        ffmpeg, "-v", "error", "-nostdin", "-y", "-fflags", "+genpts", "-f", "mpegts", "-i", str(src),
+        "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart", "-f", "mp4", str(dest),
+    ]
+    try:
+        done = _run(cmd, timeout_s)
+    except subprocess.TimeoutExpired:
+        return False, "ffmpeg timed out"
+    except OSError as exc:
+        return False, f"cannot run {ffmpeg}: {exc}"
+    if done.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
+        return False, _tail(done.stderr) or f"ffmpeg exit {done.returncode}"
+    return True, ""
+
+
 def keyframe_times(ffprobe: str, path: Path) -> list[float]:
     """Presentation times of the I-frames, in seconds."""
     cmd = [

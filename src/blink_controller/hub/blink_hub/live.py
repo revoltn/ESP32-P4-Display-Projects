@@ -200,8 +200,9 @@ class Fanout:
         self.closed = False
         self.bytes = 0
 
-    def attach(self) -> asyncio.Queue:
-        queue: asyncio.Queue = asyncio.Queue(TS_QUEUE_CHUNKS)
+    def attach(self, limit: int = TS_QUEUE_CHUNKS) -> asyncio.Queue:
+        """``limit`` 0 = never dropped and nothing lost at the end (the recorder; a session is at most ``cap_s`` long)."""
+        queue: asyncio.Queue = asyncio.Queue(limit)
         if self.closed:
             queue.put_nowait(None)
         else:
@@ -229,7 +230,10 @@ class Fanout:
     def close(self) -> None:
         self.closed = True
         for queue in tuple(self._queues):
-            self._finish(queue)
+            if queue.maxsize <= 0:
+                queue.put_nowait(None)  # unbounded: what is queued is still wanted
+            else:
+                self._finish(queue)
         self._queues.clear()
 
 
@@ -526,6 +530,7 @@ class LiveManager:
             for session in self.active():
                 if session.camera_id == camera_id:
                     session.hold()
+                    self._consider_recording(session)
                     return session
             if not self.hub.blink.caps.get("live"):
                 state = self.hub.blink.state
@@ -566,9 +571,25 @@ class LiveManager:
             self.started_total += 1
             session.task = asyncio.create_task(session.run(), name=f"live-{camera_id}")
             log.info("live: %s requested (%s)", camera_id, session.sid)
+            self._consider_recording(session)
             return session
 
+    def _consider_recording(self, session: LiveSession) -> None:
+        """A live view that follows a doorbell press is saved as the press's video (live_record.py)."""
+        recordings = getattr(self.hub, "recordings", None)
+        if recordings is not None:
+            try:
+                recordings.consider(session)
+            except Exception:
+                log.exception("live: could not start recording %s", session.camera_id)
+
     def _session_over(self, session: LiveSession, reason: str, failed: bool) -> None:
+        recordings = getattr(self.hub, "recordings", None)
+        if recordings is not None:
+            try:
+                recordings.session_over(session)
+            except Exception:
+                log.exception("live: could not finish the recording of %s", session.camera_id)
         self.sessions.pop(session.sid, None)
         for key in [k for k in self.specs if k[0] == session.sid]:
             del self.specs[key]

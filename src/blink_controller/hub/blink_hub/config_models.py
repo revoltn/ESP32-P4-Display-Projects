@@ -314,7 +314,16 @@ class DoorbellCfg(Model):
     clip_window_s: int = Field(
         default=120, ge=30, le=300,
         description="A clip at the doorbell that starts within this many seconds after a press belongs to it: it is linked to "
-        "the press, and its best frame is the press's picture when the snapshot failed.",
+        "the press, and its best frame is the press's picture when the snapshot failed. A live view of the doorbell that "
+        "opens within the same time after a press is the one record_live saves.",
+    )
+    record_live: bool = Field(
+        default=True,
+        description="Save the live view that follows a press as the press's video. Blink records no clip of a press while "
+        "a live view of the doorbell is open (a display or page that opens it at a press), so without this such a press has "
+        "no video. The hub keeps what it relays, without re-encoding; it never starts a live view for this. While a display "
+        "set to open the live view at a press is online, the press's picture is a frame of that live view and no snapshot "
+        "is asked for.",
     )
 
 

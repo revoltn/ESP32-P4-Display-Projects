@@ -437,6 +437,25 @@ real push service): hub `webpush.py`, `prefs.py`, `api_push.py`; web app `src/sw
 | FR-APP-12 | A Notifications page for every role, reachable from the bell menu and the phone's bottom bar: this device's state (not supported, not available, blocked with what to do, off, on), "Turn on notifications on this device" (the permission prompt only on that click), "Send a test", my devices (rename, mute, remove), my preferences, the list received on this device, "Forget data on this device"; admins also see everyone's devices (count per person, remove). | Must | 2 |
 | FR-APP-13 | Phone first at 360 to 412 px and installed: a bottom bar (Cameras, Timeline, Events, Alerts, More) replaces the top navigation; safe-area insets; 44 px touch targets; no sideways scrolling; nothing moves under the finger on the first tap; the bell menu fits the screen. | Must | 2 |
 
+### 4.21 The live view after a doorbell press is saved (added 2026-11-29)
+
+Kent's words: "keep the live view, but make sure you save the recording of the live view". Root cause first: on
+2026-11-28 a press whose live view the display opened one second later had no clip at all, and Blink's support pages
+say why (with local storage, an automatic live view at a press prevents the press clip being saved). Built 2026-11-29:
+hub `live_record.py` (`LiveRecordings`, `Recording`), hooks in `live.py` (`LiveManager.open`, `_session_over`,
+`Fanout.attach(limit=0)`), `ffmpeg.remux_ts`, `doorbell_shot.py` (`offer_live_frame`, the `live_expected` rule, a press
+that owns its clip), `pipeline.py` (`_drop_existing`), `health.py` (clip counts), `system.doorbell.record_live`; tests
+`hub/tests/test_live_record.py`. No web app or firmware change: the press event gets a clip, and every page already
+plays an event's clip. Not yet seen with a real press.
+
+| ID | Requirement | Priority | Phase |
+|---|---|---|---|
+| FR-LIVE-19 | With `system.doorbell.record_live` on (the default), a live view of a camera that opens within `system.doorbell.clip_window_s` after a doorbell press at that camera (heard through push) shall be recorded from its first picture to its end; a press while a live view of that camera is already open shall start the recording then. One recording per press and per session. No other live view is ever recorded, and the hub still never starts a live view itself (FR-LIVE-15). The recorder is one more consumer of the session's stream: it shall never delay or end a live view, and a recorder fault is logged and journaled only. | Must | N1 |
+| FR-LIVE-20 | When the session ends, the recording shall be rewrapped as MP4 without re-encoding, checked as a clip is (a video stream, a length above zero), and filed as `clips/<camera>/YYYY/MM/DD/<camera>_<date>_<time>_live.mp4` in the configured zone. Its `clips` row (`volume` `live`) shall belong to the press's event: the press gets `clip_id` and an end time, so the events list, the timeline, the player, the download, the export and retention treat it as the press's clip. The clip then runs the ordinary pipeline (stills, thumbnail, detection, rules, the doorbell stage). A session that never showed a picture leaves no file and no clip, and the press's `data.recording` says why. `data.recording.state` is `recording`, `saved`, `empty` or `failed`; each outcome but `recording` is journaled as a `doorbell_recording` system event. | Must | N1 |
+| FR-LIVE-21 | A recording in progress when the hub stops shall not be lost: it is written to `incoming/live~<camera>~<press>~<start ms>.ts.part` as it arrives, and at the next start the hub files what it finds there (and removes half-made files). A recording for a press that already has a clip, or that was deleted, is dropped. | Must | N1 |
+| FR-PUSH-13 | The press's picture when a live view follows it: about 3 s into the recording the hub shall cut one frame and offer it as the press's picture (source `live`), with the same once-only rule and the same follow-ups as a snapshot (FR-PUSH-08 to -12). While a live view of the doorbell is open, or a display with `live.auto_open_doorbell` is online (and `record_live` is on), the hub shall not ask Blink for a snapshot at a press (`live_expected` / `live_busy`): Blink serves one request at a time and the snapshot must not take the camera from the live view. If no live view opens after all, the press's picture is the best frame of the clip Blink then records, as before. | Must | N1 |
+| FR-HEALTH-10 | The "movement but no clips" check shall count clips from the card only: a live view the hub saved itself says nothing about the drive. | Must | N1 |
+
 ## 5. Non-functional requirements
 
 ### 5.1 Reliability

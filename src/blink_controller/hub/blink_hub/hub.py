@@ -26,6 +26,7 @@ from .health import HealthService
 from .health import ensure_schema as health_schema
 from .ingest import IngestService
 from .live import LiveManager
+from .live_record import LiveRecordings
 from .media import MediaService, still_etag
 from .models import YOLOX_S
 from .notify import Notifier
@@ -91,7 +92,9 @@ class Hub:
         self.push = PushService(settings, self.config, self.events, self.bus, self.alerts, self.blink, command=push_command)
         # The health watch (plan 5.2): checks every minute, an alert per change of level.
         self.health = HealthService(self)
-        self.push.on_press = self.doorbell.on_press
+        # The live view that follows a press, saved as the press's video (live_record.py).
+        self.recordings = LiveRecordings(self)
+        self.push.on_press = self._on_press
         self.push.on_drive = self.health.drive_changed
 
         # Per-camera status from Blink (online, battery), filled by a Blink implementation.
@@ -161,6 +164,7 @@ class Hub:
             asyncio.create_task(self.push.run_forever(), name="push"),
             asyncio.create_task(self.health.run_forever(), name="health"),
         ]
+        self.recordings.recover()
         self.started_at = time.time()
         self._started = True
         if s.break_glass_token:
@@ -196,6 +200,14 @@ class Hub:
                 self.config.check_disk()
             except Exception:
                 log.exception("config: checking the file failed")
+
+    def _on_press(self, event_id: str, camera_id: str, ts: float, rules: asyncio.Task | None = None) -> None:
+        """A doorbell press heard through Blink push, after its text alert was started (push.py)."""
+        try:
+            self.recordings.on_press(event_id, camera_id)  # a live view already open is recorded from now
+        except Exception:
+            log.exception("live: could not start recording for the press %s", event_id)
+        self.doorbell.on_press(event_id, camera_id, ts, rules)
 
     def push_allowed(self) -> bool:
         """Both push switches (spike H4). Closed until the push service exists."""
